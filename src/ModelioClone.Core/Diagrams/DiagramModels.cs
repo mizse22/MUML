@@ -38,6 +38,8 @@ public sealed class DiagramPoint
         X = x;
         Y = y;
     }
+
+    public DiagramPoint Clone() => new(X, Y);
 }
 
 public sealed class DiagramNode
@@ -58,6 +60,7 @@ public sealed class DiagramEdge
     public Guid RelationId { get; set; }
     public Guid SourceNodeId { get; set; }
     public Guid TargetNodeId { get; set; }
+    public bool IsOrthogonal { get; set; } = true;
     public List<DiagramPoint> Waypoints { get; set; } = [];
     public SymbolStyle Style { get; set; } = new()
     {

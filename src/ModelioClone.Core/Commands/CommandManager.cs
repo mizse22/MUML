@@ -71,8 +71,21 @@ public sealed class CompositeCommand : IModelCommand
 
     public void Execute()
     {
-        foreach (var cmd in _commands)
-            cmd.Execute();
+        var executed = 0;
+        try
+        {
+            foreach (var cmd in _commands)
+            {
+                cmd.Execute();
+                executed++;
+            }
+        }
+        catch
+        {
+            for (int i = executed - 1; i >= 0; i--)
+                _commands[i].Undo();
+            throw;
+        }
     }
 
     public void Undo()

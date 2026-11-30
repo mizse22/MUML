@@ -10,7 +10,7 @@ public sealed class ProjectModel
     public string Description { get; set; } = string.Empty;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime ModifiedUtc { get; set; } = DateTime.UtcNow;
-    public List<string> EnabledModules { get; set; } = ["uml", "bpmn", "archimate"];
+    public List<string> EnabledModules { get; set; } = ["uml"];
     public ModelElement RootPackage { get; set; } = new()
     {
         Name = "Model",
