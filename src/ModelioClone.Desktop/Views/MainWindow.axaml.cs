@@ -1,6 +1,8 @@
-﻿using Avalonia.Controls;
+﻿using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using ModelioClone.Core.Commands;
 using ModelioClone.Core.Diagrams;
@@ -10,10 +12,7 @@ using ModelioClone.Core.Project;
 using ModelioClone.Desktop.Controls;
 using ModelioClone.Modules.Uml;
 using ModelioClone.Services.Audit;
-using ModelioClone.Services.CodeGen;
-using ModelioClone.Services.Exchange;
 using ModelioClone.Services.Layout;
-using ModelioClone.Services.Publishing;
 using ModelioClone.Services.Query;
 using ModelioClone.Services.Scripting;
 
@@ -37,10 +36,7 @@ public partial class MainWindow : Window
     private readonly VisualQueryService _queryService = new();
     private readonly AutoLayoutService _layoutService = new();
     private readonly PythonScriptingService _pythonService = new();
-    private readonly CodeGeneratorService _codeGenService = new();
-    private readonly ReverseEngineeringService _reverseService;
-    private readonly XmiService _xmiService = new();
-    private readonly HtmlPublisherService _htmlPublisher = new();
+    private readonly List<DiagramDefinition> _startupDiagramDefs;
 
     private ProjectModel _project = new();
     private Diagram? _activeDiagram;
@@ -51,15 +47,17 @@ public partial class MainWindow : Window
     private IReadOnlyList<ModelElement> _lastQueryResults = [];
     private List<(ModelElement Element, DiagramNode Node)> _clipboard = [];
     private int _pasteCount;
+    private bool _isRefreshingUi;
+    private bool _hasActiveProject;
+    private string? _currentProjectPath;
 
     public MainWindow()
     {
         InitializeComponent();
 
         _registry.Register(new UmlModule());
-
+        _startupDiagramDefs = _registry.GetDiagrams(["uml"]).ToList();
         _auditService = new AuditService(_registry);
-        _reverseService = new ReverseEngineeringService(_registry, _layoutService);
 
         _commands.StateChanged += () =>
         {
@@ -87,6 +85,10 @@ public partial class MainWindow : Window
         };
         TreeTypeFilterBox.SelectedIndex = 0;
 
+        StartupDiagramTypeBox.ItemsSource = _startupDiagramDefs.Select(d => d.DisplayName).ToList();
+        if (_startupDiagramDefs.Count > 0)
+            StartupDiagramTypeBox.SelectedIndex = 0;
+
         AttrVisBox.ItemsSource = VisibilityChoices;
         AttrVisBox.SelectedIndex = 1;
         OpVisBox.ItemsSource = VisibilityChoices;
@@ -106,12 +108,116 @@ public partial class MainWindow : Window
             """;
 
         UpdateViewMenuHeaders();
-        LoadProject(SampleProjectFactory.CreateDemoProject(_registry));
+        LoadProject(CreateEmptyProject("MyUmlProject", "uml:ClassDiagram"), null);
+        ShowStartupOverlay(allowCancel: false);
     }
 
-    private void LoadProject(ProjectModel project)
+    private ProjectModel CreateEmptyProject(string projectName, string initialDiagramType)
+    {
+        var project = new ProjectModel
+        {
+            Name = projectName,
+            Description = string.Empty,
+            EnabledModules = ["uml"]
+        };
+        project.RootPackage.Name = projectName;
+
+        var def = _registry.FindDiagramDefinition(initialDiagramType);
+        var diagName = def?.DisplayName ?? initialDiagramType.Split(':').Last();
+
+        project.Diagrams.Add(new Diagram
+        {
+            Name = diagName,
+            DiagramType = initialDiagramType,
+            OwnerElementId = project.RootPackage.Id
+        });
+
+        return project;
+    }
+
+    private void ShowStartupOverlay(bool allowCancel)
+    {
+        StartupErrorText.IsVisible = false;
+        StartupCancelBtn.IsVisible = allowCancel;
+        StartupOverlay.IsVisible = true;
+    }
+
+    private async void OnBrowseStartupFolderClick(object? sender, RoutedEventArgs e)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Select Project Destination Folder"
+        });
+        if (folders.Count > 0)
+        {
+            StartupFolderBox.Text = folders[0].Path.LocalPath;
+            StartupErrorText.IsVisible = false;
+        }
+    }
+
+    private void OnStartupCreateClick(object? sender, RoutedEventArgs e)
+    {
+        var rawName = StartupProjectNameBox.Text?.Trim();
+        var projectName = string.IsNullOrWhiteSpace(rawName) ? "MyUmlProject" : rawName;
+        var folder = StartupFolderBox.Text?.Trim();
+
+        if (string.IsNullOrWhiteSpace(folder))
+        {
+            StartupErrorText.Text = "Please choose a destination folder before creating the project.";
+            StartupErrorText.IsVisible = true;
+            return;
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var safeFileName = string.Concat(projectName.Split(Path.GetInvalidFileNameChars())).Trim();
+            if (string.IsNullOrWhiteSpace(safeFileName))
+                safeFileName = "MyUmlProject";
+
+            var idx = Math.Clamp(StartupDiagramTypeBox.SelectedIndex, 0, Math.Max(0, _startupDiagramDefs.Count - 1));
+            var diagramType = _startupDiagramDefs.Count > 0
+                ? _startupDiagramDefs[idx].DiagramType
+                : "uml:ClassDiagram";
+
+            var project = CreateEmptyProject(projectName, diagramType);
+            var filePath = Path.Combine(folder, $"{safeFileName}.mproj");
+            ProjectSerializer.Save(project, filePath);
+
+            _hasActiveProject = true;
+            StartupOverlay.IsVisible = false;
+            LoadProject(project, filePath);
+            StatusText.Text = $"Created empty project at {filePath}";
+        }
+        catch (Exception ex)
+        {
+            StartupErrorText.Text = $"Could not create project: {ex.Message}";
+            StartupErrorText.IsVisible = true;
+        }
+    }
+
+    private async void OnStartupOpenClick(object? sender, RoutedEventArgs e)
+    {
+        if (await OpenProjectAsync())
+        {
+            _hasActiveProject = true;
+            StartupOverlay.IsVisible = false;
+        }
+    }
+
+    private void OnStartupCancelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_hasActiveProject)
+            StartupOverlay.IsVisible = false;
+    }
+
+    private void OnNewProjectClick(object? sender, RoutedEventArgs e) =>
+        ShowStartupOverlay(allowCancel: _hasActiveProject);
+
+    private void LoadProject(ProjectModel project, string? projectPath = null)
     {
         _project = project;
+        _currentProjectPath = projectPath;
         _commands.Clear();
         _activeDiagram = _project.Diagrams.FirstOrDefault();
         _selectedElement = _project.RootPackage;
@@ -124,6 +230,10 @@ public partial class MainWindow : Window
         CanvasControl.ClearSelection(false);
         MinimapControl.Project = _project;
         MinimapControl.Diagram = _activeDiagram;
+
+        Title = string.IsNullOrWhiteSpace(_currentProjectPath)
+            ? $"ModelioClone 6.2 - {_project.Name}"
+            : $"ModelioClone 6.2 - {_project.Name} ({_currentProjectPath})";
 
         BuildModulesPanel();
         RefreshDiagramTypesBox();
@@ -162,26 +272,84 @@ public partial class MainWindow : Window
 
     private void RefreshAllViews()
     {
-        RefreshModelTree();
+        if (_isRefreshingUi)
+            return;
 
-        DiagramsList.ItemsSource = _project.Diagrams.Select(d => $"{d.Name} ({d.DiagramType})").ToList();
-        if (_activeDiagram is not null)
+        _isRefreshingUi = true;
+        try
         {
-            var idx = _project.Diagrams.IndexOf(_activeDiagram);
-            if (idx >= 0) DiagramsList.SelectedIndex = idx;
+            RefreshModelTree();
+
+            DiagramsList.ItemsSource = _project.Diagrams.Select(d => $"{d.Name} ({d.DiagramType})").ToList();
+            if (_activeDiagram is not null)
+            {
+                var idx = _project.Diagrams.IndexOf(_activeDiagram);
+                DiagramsList.SelectedIndex = idx;
+            }
+            else
+            {
+                DiagramsList.SelectedIndex = -1;
+            }
+
+            RefreshDiagramTabs();
+
+            CanvasControl.Project = _project;
+            CanvasControl.Diagram = _activeDiagram;
+            CanvasControl.InvalidateVisual();
+
+            MinimapControl.Project = _project;
+            MinimapControl.Diagram = _activeDiagram;
+            MinimapControl.InvalidateVisual();
+
+            RefreshInspector();
+            UpdateUndoRedoUi();
+            ProjectSummaryText.Text = $"{_project.Name} | Elements: {_project.GetAllElements().Count()} | Relations: {_project.Relations.Count} | Diagrams: {_project.Diagrams.Count}";
         }
+        finally
+        {
+            _isRefreshingUi = false;
+        }
+    }
 
-        CanvasControl.Project = _project;
+    private void RefreshDiagramTabs()
+    {
+        DiagramTabsPanel.Children.Clear();
+        foreach (var diag in _project.Diagrams)
+        {
+            var isActive = diag == _activeDiagram;
+            var btn = new Button
+            {
+                Content = diag.Name,
+                FontSize = 12,
+                Padding = new Thickness(10, 4),
+                Background = isActive
+                    ? SolidColorBrush.Parse("#FF2563EB")
+                    : SolidColorBrush.Parse("#FFE2E8F0"),
+                Foreground = isActive
+                    ? Brushes.White
+                    : SolidColorBrush.Parse("#FF1E293B")
+            };
+            var captured = diag;
+            btn.Click += (_, _) => SwitchActiveDiagram(captured);
+            DiagramTabsPanel.Children.Add(btn);
+        }
+    }
+
+    private void SwitchActiveDiagram(Diagram diagram)
+    {
+        if (_activeDiagram == diagram)
+            return;
+
+        _activeDiagram = diagram;
+        _selectedEdge = null;
+        _selectedNode = null;
+        CanvasControl.ActiveTool = null;
         CanvasControl.Diagram = _activeDiagram;
-        CanvasControl.InvalidateVisual();
-
-        MinimapControl.Project = _project;
         MinimapControl.Diagram = _activeDiagram;
-        MinimapControl.InvalidateVisual();
-
-        RefreshInspector();
-        UpdateUndoRedoUi();
-        ProjectSummaryText.Text = $"{_project.Name} | Elements: {_project.GetAllElements().Count()} | Relations: {_project.Relations.Count} | Diagrams: {_project.Diagrams.Count}";
+        CanvasControl.ClearSelection(false);
+        BuildPalette();
+        RefreshAllViews();
+        StatusText.Text = $"Switched to diagram '{diagram.Name}'";
     }
 
     private void RefreshModelTree()
@@ -270,9 +438,29 @@ public partial class MainWindow : Window
 
     private void RefreshDiagramTypesBox()
     {
-        var defs = _registry.GetDiagrams(_project.EnabledModules).ToList();
-        NewDiagramTypeBox.ItemsSource = defs.Select(d => d.DiagramType).ToList();
-        if (defs.Count > 0) NewDiagramTypeBox.SelectedIndex = 0;
+        var flyout = new MenuFlyout();
+        foreach (var def in _registry.GetDiagrams(_project.EnabledModules))
+        {
+            var item = new MenuItem { Header = def.DisplayName };
+            var diagType = def.DiagramType;
+            item.Click += (_, _) => CreateDiagramOfType(diagType);
+            flyout.Items.Add(item);
+        }
+        NewDiagramBtn.Flyout = flyout;
+    }
+
+    private void CreateDiagramOfType(string type)
+    {
+        var ownerId = _selectedElement?.Id ?? _project.RootPackage.Id;
+        var diag = new Diagram
+        {
+            Name = $"{type.Split(':').Last()} {_project.Diagrams.Count + 1}",
+            DiagramType = type,
+            OwnerElementId = ownerId
+        };
+        _commands.Execute(new AddDiagramCommand(_project, diag));
+        SwitchActiveDiagram(diag);
+        StatusText.Text = $"Created diagram '{diag.Name}'";
     }
 
     private void RefreshAllTypeChoices()
@@ -298,9 +486,9 @@ public partial class MainWindow : Window
             PalettePanel.Children.Add(new TextBlock
             {
                 Text = group.Key,
-                FontWeight = Avalonia.Media.FontWeight.SemiBold,
+                FontWeight = FontWeight.SemiBold,
                 FontSize = 11,
-                Margin = new Avalonia.Thickness(0, 6, 0, 2)
+                Margin = new Thickness(0, 6, 0, 2)
             });
 
             foreach (var item in group)
@@ -385,6 +573,9 @@ public partial class MainWindow : Window
     {
         base.OnKeyDown(e);
 
+        if (StartupOverlay.IsVisible)
+            return;
+
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
@@ -449,6 +640,9 @@ public partial class MainWindow : Window
 
     private void OnModelTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_isRefreshingUi)
+            return;
+
         if (ModelTree.SelectedItem is ModelTreeNode treeNode)
         {
             _selectedEdge = null;
@@ -461,7 +655,7 @@ public partial class MainWindow : Window
 
     private void OnAttributeSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_selectedElement is null) return;
+        if (_isRefreshingUi || _selectedElement is null) return;
         var idx = AttributesList.SelectedIndex;
         if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
 
@@ -475,7 +669,7 @@ public partial class MainWindow : Window
 
     private void OnOperationSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_selectedElement is null) return;
+        if (_isRefreshingUi || _selectedElement is null) return;
         var idx = OperationsList.SelectedIndex;
         if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
 
@@ -636,19 +830,12 @@ public partial class MainWindow : Window
 
     private void OnDiagramSelected(object? sender, SelectionChangedEventArgs e)
     {
+        if (_isRefreshingUi)
+            return;
+
         var idx = DiagramsList.SelectedIndex;
         if (idx >= 0 && idx < _project.Diagrams.Count)
-        {
-            _activeDiagram = _project.Diagrams[idx];
-            _selectedEdge = null;
-            CanvasControl.Diagram = _activeDiagram;
-            MinimapControl.Diagram = _activeDiagram;
-            CanvasControl.ClearSelection(false);
-            BuildPalette();
-            RefreshInspector();
-            CanvasControl.InvalidateVisual();
-            MinimapControl.InvalidateVisual();
-        }
+            SwitchActiveDiagram(_project.Diagrams[idx]);
     }
 
     private void OnSelectToolClick(object? sender, RoutedEventArgs e)
@@ -804,23 +991,6 @@ public partial class MainWindow : Window
             : new CompositeCommand($"Delete {cmds.Count} Elements", cmds));
         CanvasControl.ClearSelection();
         StatusText.Text = $"Deleted {ids.Count} element(s) from model";
-    }
-
-    private void OnCreateDiagramClick(object? sender, RoutedEventArgs e)
-    {
-        var type = NewDiagramTypeBox.SelectedItem as string ?? "uml:ClassDiagram";
-        var ownerId = _selectedElement?.Id ?? _project.RootPackage.Id;
-        var diag = new Diagram
-        {
-            Name = $"{type.Split(':').Last()} {_project.Diagrams.Count + 1}",
-            DiagramType = type,
-            OwnerElementId = ownerId
-        };
-        _commands.Execute(new AddDiagramCommand(_project, diag));
-        _activeDiagram = diag;
-        BuildPalette();
-        RefreshAllViews();
-        StatusText.Text = $"Created diagram '{diag.Name}'";
     }
 
     private void OnCloneElementClick(object? sender, RoutedEventArgs e)
@@ -1014,13 +1184,7 @@ public partial class MainWindow : Window
         _selectedElement = _project.FindElement(elementId);
         var hostDiagram = _project.Diagrams.FirstOrDefault(d => d.Nodes.Any(n => n.ElementId == elementId));
         if (hostDiagram is not null && hostDiagram != _activeDiagram)
-        {
-            _activeDiagram = hostDiagram;
-            CanvasControl.Diagram = _activeDiagram;
-            MinimapControl.Diagram = _activeDiagram;
-            BuildPalette();
-            DiagramsList.SelectedIndex = _project.Diagrams.IndexOf(_activeDiagram);
-        }
+            SwitchActiveDiagram(hostDiagram);
 
         CanvasControl.SelectByElementId(elementId, raiseEvent: false);
         CanvasControl.CenterOnElement(elementId);
@@ -1076,16 +1240,43 @@ public partial class MainWindow : Window
         RefreshAllViews();
     }
 
-    private void OnNewDemoClick(object? sender, RoutedEventArgs e) =>
-        LoadProject(SampleProjectFactory.CreateDemoProject(_registry));
+    private void OnNewDemoClick(object? sender, RoutedEventArgs e)
+    {
+        _hasActiveProject = true;
+        StartupOverlay.IsVisible = false;
+        LoadProject(SampleProjectFactory.CreateDemoProject(_registry), null);
+    }
 
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (!string.IsNullOrWhiteSpace(_currentProjectPath))
+        {
+            try
+            {
+                ProjectSerializer.Save(_project, _currentProjectPath);
+                StatusText.Text = $"Saved to {_currentProjectPath}";
+                return;
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = $"Save failed: {ex.Message}";
+                return;
+            }
+        }
+
+        await SaveProjectAsAsync();
+    }
+
+    private async void OnSaveProjectAsClick(object? sender, RoutedEventArgs e) =>
+        await SaveProjectAsAsync();
+
+    private async Task SaveProjectAsAsync()
     {
         try
         {
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Save Project",
+                Title = "Save Project As",
                 SuggestedFileName = $"{_project.Name}.mproj",
                 FileTypeChoices =
                 [
@@ -1094,13 +1285,18 @@ public partial class MainWindow : Window
                 ]
             });
             if (file is null) return;
-            ProjectSerializer.Save(_project, file.Path.LocalPath);
-            StatusText.Text = $"Saved to {file.Path.LocalPath}";
+            _currentProjectPath = file.Path.LocalPath;
+            ProjectSerializer.Save(_project, _currentProjectPath);
+            Title = $"ModelioClone 6.2 - {_project.Name} ({_currentProjectPath})";
+            StatusText.Text = $"Saved to {_currentProjectPath}";
         }
         catch (Exception ex) { StatusText.Text = $"Save failed: {ex.Message}"; }
     }
 
-    private async void OnOpenProjectClick(object? sender, RoutedEventArgs e)
+    private async void OnOpenProjectClick(object? sender, RoutedEventArgs e) =>
+        await OpenProjectAsync();
+
+    private async Task<bool> OpenProjectAsync()
     {
         try
         {
@@ -1110,10 +1306,18 @@ public partial class MainWindow : Window
                 AllowMultiple = false,
                 FileTypeFilter = [new FilePickerFileType("Projects") { Patterns = ["*.mproj", "*.json"] }]
             });
-            if (files.Count == 0) return;
-            LoadProject(ProjectSerializer.Load(files[0].Path.LocalPath));
+            if (files.Count == 0) return false;
+            var path = files[0].Path.LocalPath;
+            _hasActiveProject = true;
+            StartupOverlay.IsVisible = false;
+            LoadProject(ProjectSerializer.Load(path), path);
+            return true;
         }
-        catch (Exception ex) { StatusText.Text = $"Open failed: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Open failed: {ex.Message}";
+            return false;
+        }
     }
 
     private async void OnExportPngClick(object? sender, RoutedEventArgs e)
@@ -1134,175 +1338,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { StatusText.Text = $"PNG export failed: {ex.Message}"; }
     }
 
-    private async void OnExportSvgClick(object? sender, RoutedEventArgs e)
+    private void OnStartupCloseClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null) return;
-        try
-        {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export Diagram as SVG",
-                SuggestedFileName = $"{_activeDiagram.Name}.svg",
-                FileTypeChoices = [new FilePickerFileType("SVG Vector Image") { Patterns = ["*.svg"] }]
-            });
-            if (file is null) return;
-            _htmlPublisher.ExportDiagramSvg(_project, _activeDiagram, file.Path.LocalPath);
-            StatusText.Text = $"Exported SVG: {file.Path.LocalPath}";
-        }
-        catch (Exception ex) { StatusText.Text = $"SVG export failed: {ex.Message}"; }
-    }
-
-    private async void OnExportPdfClick(object? sender, RoutedEventArgs e)
-    {
-        if (_activeDiagram is null) return;
-        try
-        {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export Diagram as PDF",
-                SuggestedFileName = $"{_activeDiagram.Name}.pdf",
-                FileTypeChoices = [new FilePickerFileType("PDF Document") { Patterns = ["*.pdf"] }]
-            });
-            if (file is null) return;
-            CanvasControl.ExportToPdf(file.Path.LocalPath);
-            StatusText.Text = $"Exported PDF: {file.Path.LocalPath}";
-        }
-        catch (Exception ex) { StatusText.Text = $"PDF export failed: {ex.Message}"; }
-    }
-
-    private async void OnExportXmiClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-            {
-                Title = "Export XMI",
-                SuggestedFileName = $"{_project.Name}.xmi",
-                FileTypeChoices = [new FilePickerFileType("XMI File") { Patterns = ["*.xmi", "*.xml"] }]
-            });
-            if (file is null) return;
-            _xmiService.Export(_project, file.Path.LocalPath);
-            StatusText.Text = $"Exported XMI to {file.Path.LocalPath}";
-        }
-        catch (Exception ex) { StatusText.Text = $"XMI export failed: {ex.Message}"; }
-    }
-
-    private async void OnImportXmiClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Import XMI",
-                AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("XMI") { Patterns = ["*.xmi", "*.xml"] }]
-            });
-            if (files.Count == 0) return;
-            var imported = _xmiService.Import(files[0].Path.LocalPath);
-            if (imported.Diagrams.Count == 0)
-            {
-                var diag = BuildAutoDiagramForImportedModel(imported);
-                if (diag.Nodes.Count > 0)
-                    imported.Diagrams.Add(diag);
-            }
-            LoadProject(imported);
-        }
-        catch (Exception ex) { StatusText.Text = $"XMI import failed: {ex.Message}"; }
-    }
-
-    private Diagram BuildAutoDiagramForImportedModel(ProjectModel project)
-    {
-        var diag = new Diagram
-        {
-            Name = "Imported Class Diagram",
-            DiagramType = "uml:ClassDiagram",
-            OwnerElementId = project.RootPackage.Id
-        };
-
-        var nodeMap = new Dictionary<Guid, DiagramNode>();
-        foreach (var elem in project.GetAllElements().Where(e => e.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum"))
-        {
-            var node = new DiagramNode
-            {
-                ElementId = elem.Id,
-                Width = 200,
-                Height = Math.Max(90, 50 + (elem.Attributes.Count + elem.Operations.Count) * 16),
-                Style = _registry.GetDefaultStyle(elem.ElementType)
-            };
-            diag.Nodes.Add(node);
-            nodeMap[elem.Id] = node;
-        }
-
-        foreach (var rel in project.Relations)
-        {
-            if (nodeMap.TryGetValue(rel.SourceId, out var src) && nodeMap.TryGetValue(rel.TargetId, out var dst))
-            {
-                diag.Edges.Add(new DiagramEdge
-                {
-                    RelationId = rel.Id,
-                    SourceNodeId = src.Id,
-                    TargetNodeId = dst.Id
-                });
-            }
-        }
-
-        if (diag.Nodes.Count > 0)
-            _layoutService.CreateLayoutCommand(diag, LayoutMode.HierarchicalTree).Execute();
-
-        return diag;
-    }
-
-    private async void OnGenerateJavaClick(object? sender, RoutedEventArgs e) =>
-        await ExportCodeAsync(TargetLanguage.Java);
-
-    private async void OnGenerateCSharpClick(object? sender, RoutedEventArgs e) =>
-        await ExportCodeAsync(TargetLanguage.CSharp);
-
-    private async Task ExportCodeAsync(TargetLanguage language)
-    {
-        try
-        {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = $"Select Output Folder for {language} Code"
-            });
-            if (folders.Count == 0) return;
-            var count = _codeGenService.ExportToDirectory(_project, language, folders[0].Path.LocalPath);
-            StatusText.Text = $"Generated {count} {language} file(s) in {folders[0].Path.LocalPath}";
-        }
-        catch (Exception ex) { StatusText.Text = $"CodeGen failed: {ex.Message}"; }
-    }
-
-    private async void OnReverseCodeClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "Select Source Folder (C# / Java)"
-            });
-            if (folders.Count == 0) return;
-            var diag = _reverseService.ReverseDirectory(_project, folders[0].Path.LocalPath);
-            _activeDiagram = diag;
-            BuildPalette();
-            RefreshAllViews();
-            StatusText.Text = $"Reversed code into '{diag.Name}' ({diag.Nodes.Count} types).";
-        }
-        catch (Exception ex) { StatusText.Text = $"Reverse failed: {ex.Message}"; }
-    }
-
-    private async void OnPublishHtmlClick(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "Select Folder for HTML Documentation"
-            });
-            if (folders.Count == 0) return;
-            var path = _htmlPublisher.Publish(_project, folders[0].Path.LocalPath);
-            StatusText.Text = $"Published HTML docs: {path}";
-        }
-        catch (Exception ex) { StatusText.Text = $"HTML publish failed: {ex.Message}"; }
+        _hasActiveProject = true;
+        StartupOverlay.IsVisible = false;
     }
 }
