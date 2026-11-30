@@ -1,0 +1,209 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:ModelioClone.Desktop.Controls"
+        xmlns:model="clr-namespace:ModelioClone.Core.Model;assembly=ModelioClone.Core"
+        x:Class="ModelioClone.Desktop.MainWindow"
+        Title="ModelioClone 6.2 - Cross-Platform Modeler"
+        Width="1440" Height="900">
+
+	<DockPanel>
+		<Menu DockPanel.Dock="Top" Background="#F1F5F9">
+			<MenuItem Header="_File">
+				<MenuItem Header="New Demo Project" Click="OnNewDemoClick" />
+				<MenuItem Header="Open Project (.mproj / .json)..." Click="OnOpenProjectClick" />
+				<MenuItem Header="Save Project..." Click="OnSaveProjectClick" />
+				<Separator />
+				<MenuItem Header="Import XMI..." Click="OnImportXmiClick" />
+				<MenuItem Header="Export XMI..." Click="OnExportXmiClick" />
+				<Separator />
+				<MenuItem Header="Publish HTML Documentation..." Click="OnPublishHtmlClick" />
+			</MenuItem>
+			<MenuItem Header="_Edit">
+				<MenuItem x:Name="UndoMenuItem" Header="Undo" Click="OnUndoClick" />
+				<MenuItem x:Name="RedoMenuItem" Header="Redo" Click="OnRedoClick" />
+			</MenuItem>
+			<MenuItem Header="_Diagram">
+				<MenuItem Header="Auto-Layout: Hierarchical Tree" Click="OnLayoutTreeClick" />
+				<MenuItem Header="Auto-Layout: Remove Overlaps" Click="OnLayoutOverlapClick" />
+				<MenuItem Header="Reset Zoom &amp; Pan" Click="OnResetViewClick" />
+			</MenuItem>
+			<MenuItem Header="_Tools">
+				<MenuItem Header="Run Model Audit" Click="OnRunAuditClick" />
+				<MenuItem Header="Generate Java Code..." Click="OnGenerateJavaClick" />
+				<MenuItem Header="Generate C# Code..." Click="OnGenerateCSharpClick" />
+				<MenuItem Header="Reverse Engineer Folder (C# / Java)..." Click="OnReverseCodeClick" />
+			</MenuItem>
+			<MenuItem Header="_Perspectives">
+				<MenuItem Header="Modeling (All Panels)" Click="OnPerspectiveModelingClick" />
+				<MenuItem Header="Diagram Focus" Click="OnPerspectiveFocusClick" />
+				<MenuItem Header="Scripting &amp; Audit" Click="OnPerspectiveScriptingClick" />
+			</MenuItem>
+		</Menu>
+
+		<Border DockPanel.Dock="Top" Background="#E2E8F0" Padding="8,4" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
+			<StackPanel Orientation="Horizontal" Spacing="6">
+				<Button Content="Save" Click="OnSaveProjectClick" />
+				<Button x:Name="UndoBtn" Content="Undo" Click="OnUndoClick" />
+				<Button x:Name="RedoBtn" Content="Redo" Click="OnRedoClick" />
+				<Separator Width="8" />
+				<ComboBox x:Name="NewDiagramTypeBox" Width="195" />
+				<Button Content="+ New Diagram" Click="OnCreateDiagramClick" />
+				<Separator Width="8" />
+				<Button Content="Auto-Layout (Tree)" Click="OnLayoutTreeClick" />
+				<Button Content="Remove Overlaps" Click="OnLayoutOverlapClick" />
+				<Button Content="Audit" Click="OnRunAuditClick" />
+				<Button Content="Gen Java" Click="OnGenerateJavaClick" />
+				<Button Content="HTML Export" Click="OnPublishHtmlClick" />
+			</StackPanel>
+		</Border>
+
+		<Border DockPanel.Dock="Bottom" Background="#0F172A" Padding="10,4">
+			<DockPanel>
+				<TextBlock x:Name="StatusText" Foreground="#E2E8F0" Text="Ready" VerticalAlignment="Center" />
+				<TextBlock x:Name="ProjectSummaryText" DockPanel.Dock="Right" Foreground="#94A3B8" VerticalAlignment="Center" />
+			</DockPanel>
+		</Border>
+
+		<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,230">
+			<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="260,4,*,4,290">
+
+				<TabControl x:Name="LeftPane" Grid.Column="0" Background="#F8FAFC">
+					<TabItem Header="Model">
+						<DockPanel Margin="4">
+							<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="4" Margin="0,0,0,6">
+								<Button Content="Clone" Click="OnCloneElementClick" FontSize="11" />
+								<Button Content="Sibling" Click="OnSiblingElementClick" FontSize="11" />
+								<Button Content="To Diagram" Click="OnUnmaskElementClick" FontSize="11" />
+								<Button Content="Delete" Click="OnDeleteElementClick" FontSize="11" />
+							</StackPanel>
+							<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged">
+								<TreeView.ItemTemplate>
+									<TreeDataTemplate DataType="model:ModelElement" ItemsSource="{Binding Children}">
+										<StackPanel Orientation="Horizontal" Spacing="6">
+											<TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+											<TextBlock Text="{Binding ElementType}" Foreground="#64748B" FontSize="11" />
+										</StackPanel>
+									</TreeDataTemplate>
+								</TreeView.ItemTemplate>
+							</TreeView>
+						</DockPanel>
+					</TabItem>
+
+					<TabItem Header="Diagrams">
+						<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected" />
+					</TabItem>
+
+					<TabItem Header="Modules">
+						<StackPanel x:Name="ModulesPanel" Margin="8" Spacing="8" />
+					</TabItem>
+				</TabControl>
+
+				<GridSplitter Grid.Column="1" Width="4" Background="#CBD5E1" ResizeDirection="Columns" />
+
+				<Grid Grid.Column="2" ColumnDefinitions="155,*">
+					<Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0">
+						<DockPanel Margin="6">
+							<TextBlock DockPanel.Dock="Top" Text="Palette" FontWeight="Bold" Margin="0,0,0,6" />
+							<Button DockPanel.Dock="Top" Content="Select / Move" Click="OnSelectToolClick" Margin="0,0,0,6" HorizontalAlignment="Stretch" />
+							<ScrollViewer>
+								<StackPanel x:Name="PalettePanel" Spacing="4" />
+							</ScrollViewer>
+						</DockPanel>
+					</Border>
+
+					<Border Grid.Column="1" Background="#FFFFFF">
+						<controls:DiagramCanvas x:Name="CanvasControl" />
+					</Border>
+				</Grid>
+
+				<GridSplitter Grid.Column="3" Width="4" Background="#CBD5E1" ResizeDirection="Columns" />
+
+				<TabControl x:Name="RightPane" Grid.Column="4" Background="#F8FAFC">
+					<TabItem Header="Properties">
+						<ScrollViewer Margin="6">
+							<StackPanel Spacing="6">
+								<TextBlock Text="Element Name" FontWeight="SemiBold" FontSize="12" />
+								<TextBox x:Name="PropNameBox" />
+								<Button Content="Apply Name" Click="OnApplyNameClick" />
+
+								<TextBlock Text="Element Type (6.2 Convert)" FontWeight="SemiBold" FontSize="12" Margin="0,6,0,0" />
+								<ComboBox x:Name="PropTypeBox" HorizontalAlignment="Stretch" />
+								<Button Content="Convert Type (Keep Position)" Click="OnConvertTypeClick" />
+
+								<TextBlock Text="Stereotype" FontWeight="SemiBold" FontSize="12" Margin="0,6,0,0" />
+								<TextBox x:Name="PropStereoBox" />
+								<CheckBox x:Name="PropAbstractCheck" Content="Is Abstract" />
+								<TextBlock Text="Documentation" FontWeight="SemiBold" FontSize="12" />
+								<TextBox x:Name="PropDocBox" AcceptsReturn="True" Height="55" TextWrapping="Wrap" />
+								<Button Content="Save Metadata" Click="OnSaveMetadataClick" />
+
+								<Separator Margin="0,6" />
+								<TextBlock Text="Attributes (name:type)" FontWeight="SemiBold" FontSize="12" />
+								<Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
+									<TextBox x:Name="QuickAttrBox" Watermark="e.g. price:decimal" />
+									<Button Grid.Column="1" Content="+" Click="OnAddAttributeClick" Margin="4,0,0,0" />
+								</Grid>
+								<ListBox x:Name="AttributesList" Height="80" />
+
+								<TextBlock Text="Operations (name():returnType)" FontWeight="SemiBold" FontSize="12" />
+								<Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
+									<TextBox x:Name="QuickOpBox" Watermark="e.g. Save():void" />
+									<Button Grid.Column="1" Content="+" Click="OnAddOperationClick" Margin="4,0,0,0" />
+								</Grid>
+								<ListBox x:Name="OperationsList" Height="80" />
+							</StackPanel>
+						</ScrollViewer>
+					</TabItem>
+
+					<TabItem Header="Symbol">
+						<StackPanel Margin="8" Spacing="8">
+							<TextBlock Text="Fill Color (Hex)" FontWeight="SemiBold" />
+							<TextBox x:Name="SymFillBox" Watermark="#FFFFF6D6" />
+							<TextBlock Text="Stroke Color (Hex)" FontWeight="SemiBold" />
+							<TextBox x:Name="SymStrokeBox" Watermark="#FF3A4F6A" />
+							<TextBlock Text="Font Size" FontWeight="SemiBold" />
+							<TextBox x:Name="SymFontSizeBox" Watermark="12" />
+							<CheckBox x:Name="SymShowAttrCheck" Content="Show Attributes" />
+							<CheckBox x:Name="SymShowOpsCheck" Content="Show Operations" />
+							<Button Content="Apply Symbol Style" Click="OnApplySymbolClick" />
+						</StackPanel>
+					</TabItem>
+				</TabControl>
+			</Grid>
+
+			<GridSplitter Grid.Row="1" Height="4" Background="#CBD5E1" ResizeDirection="Rows" />
+
+			<TabControl x:Name="BottomPane" Grid.Row="2" Background="#F8FAFC">
+				<TabItem Header="Audit">
+					<DockPanel Margin="6">
+						<Button DockPanel.Dock="Top" Content="Run Consistency Audit" Click="OnRunAuditClick" HorizontalAlignment="Left" Margin="0,0,0,6" />
+						<ListBox x:Name="AuditList" SelectionChanged="OnAuditIssueSelected" />
+					</DockPanel>
+				</TabItem>
+
+				<TabItem Header="Visual Query (6.2)">
+					<DockPanel Margin="6">
+						<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
+							<TextBox x:Name="QueryTypeBox" Width="150" Watermark="Type (e.g. uml:Class)" />
+							<TextBox x:Name="QueryNameBox" Width="170" Watermark="Name filter..." />
+							<CheckBox x:Name="QueryRegexCheck" Content="Regex" VerticalAlignment="Center" />
+							<TextBox x:Name="QueryRelBox" Width="150" Watermark="Relation (e.g. Realization)" />
+							<Button Content="Search Model" Click="OnRunQueryClick" />
+						</StackPanel>
+						<ListBox x:Name="QueryResultsList" SelectionChanged="OnQueryResultSelected" />
+					</DockPanel>
+				</TabItem>
+
+				<TabItem Header="Python Console (IronPython)">
+					<Grid ColumnDefinitions="*,10,*" Margin="6">
+						<DockPanel Grid.Column="0">
+							<Button DockPanel.Dock="Bottom" Content="Run Python Script" Click="OnRunScriptClick" Margin="0,6,0,0" HorizontalAlignment="Left" />
+							<TextBox x:Name="PythonCodeBox" AcceptsReturn="True" FontFamily="Consolas,monospace" TextWrapping="Wrap" />
+						</DockPanel>
+						<TextBox x:Name="PythonOutputBox" Grid.Column="2" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas,monospace" Background="#0F172A" Foreground="#E2E8F0" />
+					</Grid>
+				</TabItem>
+			</TabControl>
+		</Grid>
+	</DockPanel>
+</Window>

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ModelioClone.Core/ModelioClone.Core.csproj" />
+    <Project Path="src/ModelioClone.Desktop/ModelioClone.Desktop.csproj" />
+    <Project Path="src/ModelioClone.Modules.Archimate/ModelioClone.Modules.Archimate.csproj" />
+    <Project Path="src/ModelioClone.Modules.Bpmn/ModelioClone.Modules.Bpmn.csproj" />
+    <Project Path="src/ModelioClone.Modules.Uml/ModelioClone.Modules.Uml.csproj" />
+    <Project Path="src/ModelioClone.Services/ModelioClone.Services.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ModelioClone.Tests/ModelioClone.Tests.csproj" />
+  </Folder>
+</Solution>
