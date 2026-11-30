@@ -20,15 +20,20 @@ namespace ModelioClone.Desktop;
 
 public sealed class ModelTreeNode
 {
-    public required ModelElement Element { get; init; }
-    public string Name => Element.Name;
-    public string ElementType => Element.ElementType;
+    public ModelElement? Element { get; init; }
+    public Diagram? Diagram { get; init; }
+    public required string Name { get; init; }
+    public required string IconKey { get; init; }
     public List<ModelTreeNode> Children { get; init; } = [];
 }
 
 public partial class MainWindow : Window
 {
     private static readonly string[] VisibilityChoices = ["+", "-", "#", "~"];
+    private static readonly string[] FillPalette =
+        ["#FFFFFCE8", "#FFFFF3C4", "#FFEDF5FF", "#FFF2FAF2", "#FFFDF2F8", "#FFF3E8FF", "#FFFFFFFF", "#FFF1F5F9"];
+    private static readonly string[] StrokePalette =
+        ["#FF9C7A2C", "#FF3B73B9", "#FF3E7B3E", "#FF9D174D", "#FF6B21A8", "#FF334155", "#FFDC2626", "#FF0F172A"];
 
     private readonly ModuleRegistry _registry = new();
     private readonly CommandManager _commands = new();
@@ -37,8 +42,10 @@ public partial class MainWindow : Window
     private readonly AutoLayoutService _layoutService = new();
     private readonly PythonScriptingService _pythonService = new();
     private readonly List<DiagramDefinition> _startupDiagramDefs;
+    private readonly Dictionary<PaletteItem, Button> _paletteButtons = [];
 
     private ProjectModel _project = new();
+    private List<Diagram> _openDiagrams = [];
     private Diagram? _activeDiagram;
     private ModelElement? _selectedElement;
     private DiagramNode? _selectedNode;
@@ -71,6 +78,7 @@ public partial class MainWindow : Window
         CanvasControl.Registry = _registry;
         CanvasControl.SelectionChanged += OnCanvasSelectionChanged;
         CanvasControl.EdgeSelectionChanged += OnEdgeSelectionChanged;
+        CanvasControl.ActiveToolChanged += UpdatePaletteHighlight;
         CanvasControl.ModelMutated += RefreshAllViews;
         CanvasControl.ViewportChanged += () => MinimapControl.InvalidateVisual();
         CanvasControl.SizeChanged += (_, _) => MinimapControl.InvalidateVisual();
@@ -100,6 +108,8 @@ public partial class MainWindow : Window
         RelNavBox.ItemsSource = Enum.GetValues<NavigabilityKind>();
         RelNavBox.SelectedIndex = 1;
 
+        BuildColorSwatches();
+
         PythonCodeBox.Text = """
             classes = model.find_by_type("uml:Class")
             print("Classes found:", len(classes))
@@ -110,6 +120,64 @@ public partial class MainWindow : Window
         UpdateViewMenuHeaders();
         LoadProject(CreateEmptyProject("MyUmlProject", "uml:ClassDiagram"), null);
         ShowStartupOverlay(allowCancel: false);
+    }
+
+    private void BuildColorSwatches()
+    {
+        FillSwatchesPanel.Children.Clear();
+        foreach (var hex in FillPalette)
+        {
+            var colorHex = hex;
+            var btn = new Button
+            {
+                Width = 24,
+                Height = 22,
+                Margin = new Thickness(0, 0, 4, 4),
+                Padding = new Thickness(0),
+                Background = SolidColorBrush.Parse(colorHex),
+                BorderBrush = SolidColorBrush.Parse("#FF94A3B8"),
+                BorderThickness = new Thickness(1)
+            };
+            ToolTip.SetTip(btn, colorHex);
+            btn.Click += (_, _) => ApplyQuickColor(isFill: true, colorHex);
+            FillSwatchesPanel.Children.Add(btn);
+        }
+
+        StrokeSwatchesPanel.Children.Clear();
+        foreach (var hex in StrokePalette)
+        {
+            var colorHex = hex;
+            var btn = new Button
+            {
+                Width = 24,
+                Height = 22,
+                Margin = new Thickness(0, 0, 4, 4),
+                Padding = new Thickness(0),
+                Background = SolidColorBrush.Parse(colorHex),
+                BorderBrush = SolidColorBrush.Parse("#FF475569"),
+                BorderThickness = new Thickness(1)
+            };
+            ToolTip.SetTip(btn, colorHex);
+            btn.Click += (_, _) => ApplyQuickColor(isFill: false, colorHex);
+            StrokeSwatchesPanel.Children.Add(btn);
+        }
+    }
+
+    private void ApplyQuickColor(bool isFill, string hex)
+    {
+        if (_selectedNode is null) return;
+        var updated = _selectedNode.Style.Clone();
+        if (isFill)
+        {
+            updated.FillColor = hex;
+            SymFillBox.Text = hex;
+        }
+        else
+        {
+            updated.StrokeColor = hex;
+            SymStrokeBox.Text = hex;
+        }
+        _commands.Execute(new UpdateSymbolStyleCommand(_selectedNode, updated));
     }
 
     private ProjectModel CreateEmptyProject(string projectName, string initialDiagramType)
@@ -123,7 +191,7 @@ public partial class MainWindow : Window
         project.RootPackage.Name = projectName;
 
         var def = _registry.FindDiagramDefinition(initialDiagramType);
-        var diagName = def?.DisplayName ?? initialDiagramType.Split(':').Last();
+        var diagName = $"{projectName} {def?.DisplayName ?? initialDiagramType.Split(':').Last()}";
 
         project.Diagrams.Add(new Diagram
         {
@@ -211,6 +279,12 @@ public partial class MainWindow : Window
             StartupOverlay.IsVisible = false;
     }
 
+    private void OnStartupCloseClick(object? sender, RoutedEventArgs e)
+    {
+        _hasActiveProject = true;
+        StartupOverlay.IsVisible = false;
+    }
+
     private void OnNewProjectClick(object? sender, RoutedEventArgs e) =>
         ShowStartupOverlay(allowCancel: _hasActiveProject);
 
@@ -219,7 +293,8 @@ public partial class MainWindow : Window
         _project = project;
         _currentProjectPath = projectPath;
         _commands.Clear();
-        _activeDiagram = _project.Diagrams.FirstOrDefault();
+        _openDiagrams = _project.Diagrams.ToList();
+        _activeDiagram = _openDiagrams.FirstOrDefault();
         _selectedElement = _project.RootPackage;
         _selectedNode = null;
         _selectedEdge = null;
@@ -231,11 +306,11 @@ public partial class MainWindow : Window
         MinimapControl.Project = _project;
         MinimapControl.Diagram = _activeDiagram;
 
+        ModelTab.Header = _project.Name;
         Title = string.IsNullOrWhiteSpace(_currentProjectPath)
-            ? $"ModelioClone 6.2 - {_project.Name}"
-            : $"ModelioClone 6.2 - {_project.Name} ({_currentProjectPath})";
+            ? $"{_project.Name} - ModelioClone"
+            : $"{_project.Name} - ModelioClone ({_currentProjectPath})";
 
-        BuildModulesPanel();
         RefreshDiagramTypesBox();
         RefreshAllTypeChoices();
         RefreshAllViews();
@@ -245,9 +320,13 @@ public partial class MainWindow : Window
 
     private void ValidateActiveState()
     {
+        _openDiagrams.RemoveAll(d => !_project.Diagrams.Contains(d));
+
         if (_activeDiagram is not null && !_project.Diagrams.Contains(_activeDiagram))
         {
-            _activeDiagram = _project.Diagrams.FirstOrDefault();
+            _activeDiagram = _openDiagrams.FirstOrDefault() ?? _project.Diagrams.FirstOrDefault();
+            if (_activeDiagram is not null && !_openDiagrams.Contains(_activeDiagram))
+                _openDiagrams.Add(_activeDiagram);
             CanvasControl.Diagram = _activeDiagram;
             MinimapControl.Diagram = _activeDiagram;
             CanvasControl.ClearSelection(false);
@@ -280,16 +359,8 @@ public partial class MainWindow : Window
         {
             RefreshModelTree();
 
-            DiagramsList.ItemsSource = _project.Diagrams.Select(d => $"{d.Name} ({d.DiagramType})").ToList();
-            if (_activeDiagram is not null)
-            {
-                var idx = _project.Diagrams.IndexOf(_activeDiagram);
-                DiagramsList.SelectedIndex = idx;
-            }
-            else
-            {
-                DiagramsList.SelectedIndex = -1;
-            }
+            DiagramsList.ItemsSource = _project.Diagrams.Select(d => d.Name).ToList();
+            DiagramsList.SelectedIndex = _activeDiagram is not null ? _project.Diagrams.IndexOf(_activeDiagram) : -1;
 
             RefreshDiagramTabs();
 
@@ -311,34 +382,104 @@ public partial class MainWindow : Window
         }
     }
 
+    private static string GetDiagramIconKey(string diagramType) => diagramType switch
+    {
+        "uml:ActivityDiagram" => "diagram:Activity",
+        "uml:SequenceDiagram" => "diagram:Sequence",
+        "uml:StateDiagram" => "diagram:State",
+        _ => "diagram:Class"
+    };
+
     private void RefreshDiagramTabs()
     {
         DiagramTabsPanel.Children.Clear();
-        foreach (var diag in _project.Diagrams)
+        foreach (var diag in _openDiagrams)
         {
             var isActive = diag == _activeDiagram;
-            var btn = new Button
-            {
-                Content = diag.Name,
-                FontSize = 12,
-                Padding = new Thickness(10, 4),
-                Background = isActive
-                    ? SolidColorBrush.Parse("#FF2563EB")
-                    : SolidColorBrush.Parse("#FFE2E8F0"),
-                Foreground = isActive
-                    ? Brushes.White
-                    : SolidColorBrush.Parse("#FF1E293B")
-            };
             var captured = diag;
-            btn.Click += (_, _) => SwitchActiveDiagram(captured);
-            DiagramTabsPanel.Children.Add(btn);
+
+            var tabContent = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Spacing = 6
+            };
+            tabContent.Children.Add(new ModelioIcon
+            {
+                IconKey = GetDiagramIconKey(diag.DiagramType),
+                Width = 14,
+                Height = 14,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+            });
+            tabContent.Children.Add(new TextBlock
+            {
+                Text = diag.Name,
+                FontSize = 12,
+                FontWeight = isActive ? FontWeight.SemiBold : FontWeight.Normal,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Foreground = SolidColorBrush.Parse("#FF1E293B")
+            });
+
+            var closeBtn = new Button
+            {
+                Content = "×",
+                FontSize = 12,
+                Padding = new Thickness(4, 0),
+                MinHeight = 16,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = SolidColorBrush.Parse("#FF64748B")
+            };
+            closeBtn.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                CloseDiagramTab(captured);
+            };
+            tabContent.Children.Add(closeBtn);
+
+            var tabBtn = new Button
+            {
+                Content = tabContent,
+                Padding = new Thickness(8, 4),
+                CornerRadius = new CornerRadius(3, 3, 0, 0),
+                Background = isActive ? Brushes.White : SolidColorBrush.Parse("#FFE2E8F0"),
+                BorderBrush = SolidColorBrush.Parse("#FFCBD5E1"),
+                BorderThickness = isActive ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0)
+            };
+            if (isActive)
+                tabBtn.BorderBrush = SolidColorBrush.Parse("#FF2563EB");
+
+            tabBtn.Click += (_, _) => SwitchActiveDiagram(captured);
+            DiagramTabsPanel.Children.Add(tabBtn);
         }
+    }
+
+    private void CloseDiagramTab(Diagram diagram)
+    {
+        _openDiagrams.Remove(diagram);
+        if (_activeDiagram == diagram)
+        {
+            _activeDiagram = _openDiagrams.LastOrDefault();
+            _selectedEdge = null;
+            _selectedNode = null;
+            CanvasControl.ActiveTool = null;
+            CanvasControl.Diagram = _activeDiagram;
+            MinimapControl.Diagram = _activeDiagram;
+            CanvasControl.ClearSelection(false);
+            BuildPalette();
+        }
+        RefreshAllViews();
     }
 
     private void SwitchActiveDiagram(Diagram diagram)
     {
+        if (!_openDiagrams.Contains(diagram))
+            _openDiagrams.Add(diagram);
+
         if (_activeDiagram == diagram)
+        {
+            RefreshAllViews();
             return;
+        }
 
         _activeDiagram = diagram;
         _selectedEdge = null;
@@ -349,25 +490,39 @@ public partial class MainWindow : Window
         CanvasControl.ClearSelection(false);
         BuildPalette();
         RefreshAllViews();
-        StatusText.Text = $"Switched to diagram '{diagram.Name}'";
+        StatusText.Text = diagram.Name;
     }
 
     private void RefreshModelTree()
     {
         var query = TreeSearchBox.Text?.Trim() ?? string.Empty;
         var typeFilter = TreeTypeFilterBox.SelectedItem as string ?? "All Types";
-        var rootNode = BuildTreeNode(_project.RootPackage, query, typeFilter);
+        var rootNode = BuildTreeNode(_project.RootPackage, query, typeFilter, isRoot: true);
         ModelTree.ItemsSource = rootNode is not null ? new[] { rootNode } : Array.Empty<ModelTreeNode>();
     }
 
-    private static ModelTreeNode? BuildTreeNode(ModelElement elem, string query, string typeFilter)
+    private ModelTreeNode? BuildTreeNode(ModelElement elem, string query, string typeFilter, bool isRoot = false)
     {
         var childNodes = new List<ModelTreeNode>();
+
         foreach (var child in elem.Children)
         {
             var built = BuildTreeNode(child, query, typeFilter);
             if (built is not null)
                 childNodes.Add(built);
+        }
+
+        foreach (var diag in _project.Diagrams.Where(d => d.OwnerElementId == elem.Id || (isRoot && _project.FindElement(d.OwnerElementId) is null)))
+        {
+            if (string.IsNullOrEmpty(query) || diag.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                childNodes.Add(new ModelTreeNode
+                {
+                    Diagram = diag,
+                    Name = diag.Name,
+                    IconKey = GetDiagramIconKey(diag.DiagramType)
+                });
+            }
         }
 
         bool nameMatches = string.IsNullOrEmpty(query) ||
@@ -377,11 +532,13 @@ public partial class MainWindow : Window
         bool typeMatches = typeFilter == "All Types" ||
             elem.ElementType.Contains(typeFilter, StringComparison.OrdinalIgnoreCase);
 
-        if ((nameMatches && typeMatches) || childNodes.Count > 0 || elem.ParentId is null)
+        if ((nameMatches && typeMatches) || childNodes.Count > 0 || isRoot)
         {
             return new ModelTreeNode
             {
                 Element = elem,
+                Name = elem.Name,
+                IconKey = isRoot ? "project" : elem.ElementType,
                 Children = childNodes
             };
         }
@@ -407,33 +564,8 @@ public partial class MainWindow : Window
     private void UpdateViewMenuHeaders()
     {
         ViewMinimapMenuItem.Header = (MinimapContainer.IsVisible ? "✓ " : "   ") + "Outline / Minimap";
-        ViewQueryMenuItem.Header = (QueryTab.IsVisible ? "✓ " : "   ") + "Visual Query (6.2)";
+        ViewQueryMenuItem.Header = (QueryTab.IsVisible ? "✓ " : "   ") + "Visual Query";
         ViewPythonMenuItem.Header = (PythonTab.IsVisible ? "✓ " : "   ") + "Python Console";
-        ViewModulesMenuItem.Header = (ModulesTab.IsVisible ? "✓ " : "   ") + "Modules Panel";
-    }
-
-    private void BuildModulesPanel()
-    {
-        ModulesPanel.Children.Clear();
-        foreach (var mod in _registry.Modules)
-        {
-            var cb = new CheckBox
-            {
-                Content = $"{mod.Name} v{mod.Version}",
-                IsChecked = _project.EnabledModules.Contains(mod.Id, StringComparer.OrdinalIgnoreCase)
-            };
-            cb.IsCheckedChanged += (_, _) =>
-            {
-                if (cb.IsChecked == true && !_project.EnabledModules.Contains(mod.Id))
-                    _project.EnabledModules.Add(mod.Id);
-                else if (cb.IsChecked == false)
-                    _project.EnabledModules.RemoveAll(id => string.Equals(id, mod.Id, StringComparison.OrdinalIgnoreCase));
-
-                RefreshDiagramTypesBox();
-                RefreshAllTypeChoices();
-            };
-            ModulesPanel.Children.Add(cb);
-        }
     }
 
     private void RefreshDiagramTypesBox()
@@ -443,24 +575,25 @@ public partial class MainWindow : Window
         {
             var item = new MenuItem { Header = def.DisplayName };
             var diagType = def.DiagramType;
-            item.Click += (_, _) => CreateDiagramOfType(diagType);
+            var dispName = def.DisplayName;
+            item.Click += (_, _) => CreateDiagramOfType(diagType, dispName);
             flyout.Items.Add(item);
         }
         NewDiagramBtn.Flyout = flyout;
     }
 
-    private void CreateDiagramOfType(string type)
+    private void CreateDiagramOfType(string type, string displayName)
     {
         var ownerId = _selectedElement?.Id ?? _project.RootPackage.Id;
         var diag = new Diagram
         {
-            Name = $"{type.Split(':').Last()} {_project.Diagrams.Count + 1}",
+            Name = $"{displayName} {_project.Diagrams.Count + 1}",
             DiagramType = type,
             OwnerElementId = ownerId
         };
         _commands.Execute(new AddDiagramCommand(_project, diag));
         SwitchActiveDiagram(diag);
-        StatusText.Text = $"Created diagram '{diag.Name}'";
+        StatusText.Text = $"Created {diag.Name}";
     }
 
     private void RefreshAllTypeChoices()
@@ -476,32 +609,140 @@ public partial class MainWindow : Window
     private void BuildPalette()
     {
         PalettePanel.Children.Clear();
-        if (_activeDiagram is null) return;
+        _paletteButtons.Clear();
+        if (_activeDiagram is null)
+        {
+            UpdatePaletteHighlight(null);
+            return;
+        }
 
         var def = _registry.FindDiagramDefinition(_activeDiagram.DiagramType);
-        if (def is null) return;
+        if (def is null)
+        {
+            UpdatePaletteHighlight(null);
+            return;
+        }
 
         foreach (var group in def.Palette.GroupBy(p => p.Category))
         {
-            PalettePanel.Children.Add(new TextBlock
+            var grid = new WrapPanel
             {
-                Text = group.Key,
-                FontWeight = FontWeight.SemiBold,
-                FontSize = 11,
-                Margin = new Thickness(0, 6, 0, 2)
-            });
+                Margin = new Thickness(4, 4, 4, 6)
+            };
 
             foreach (var item in group)
             {
+                var captured = item;
                 var btn = new Button
                 {
-                    Content = $"{item.IconGlyph}  {item.Label}",
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-                    FontSize = 12
+                    Width = 36,
+                    Height = 30,
+                    Margin = new Thickness(2),
+                    Padding = new Thickness(4),
+                    Background = Brushes.White,
+                    BorderBrush = SolidColorBrush.Parse("#FFE2E8F0"),
+                    BorderThickness = new Thickness(1),
+                    Content = new ModelioIcon
+                    {
+                        IconKey = item.TargetType,
+                        Width = 18,
+                        Height = 18
+                    }
                 };
-                btn.Click += (_, _) => ActivatePaletteItem(item);
-                PalettePanel.Children.Add(btn);
+                ToolTip.SetTip(btn, item.Label);
+                btn.Click += (_, _) => ActivatePaletteItem(captured);
+                _paletteButtons[captured] = btn;
+                grid.Children.Add(btn);
             }
+
+            var chevron = new TextBlock
+            {
+                Text = "▾",
+                FontSize = 11,
+                Foreground = SolidColorBrush.Parse("#FF475569"),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            DockPanel.SetDock(chevron, Dock.Right);
+
+            var folderIcon = new ModelioIcon
+            {
+                IconKey = "folder",
+                Width = 14,
+                Height = 14,
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 5, 0)
+            };
+            DockPanel.SetDock(folderIcon, Dock.Left);
+
+            var titleText = new TextBlock
+            {
+                Text = group.Key,
+                FontSize = 11.5,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = SolidColorBrush.Parse("#FF334155"),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+
+            var headerDock = new DockPanel { LastChildFill = true };
+            headerDock.Children.Add(chevron);
+            headerDock.Children.Add(folderIcon);
+            headerDock.Children.Add(titleText);
+
+            var headerBtn = new Button
+            {
+                Content = headerDock,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                Padding = new Thickness(6, 4),
+                CornerRadius = new CornerRadius(0),
+                Background = SolidColorBrush.Parse("#FFEAECEF"),
+                BorderBrush = SolidColorBrush.Parse("#FFCBD5E1"),
+                BorderThickness = new Thickness(0, 0, 0, 1)
+            };
+            ToolTip.SetTip(headerBtn, group.Key);
+            headerBtn.Click += (_, _) =>
+            {
+                grid.IsVisible = !grid.IsVisible;
+                chevron.Text = grid.IsVisible ? "▾" : "▸";
+            };
+
+            var section = new StackPanel();
+            section.Children.Add(headerBtn);
+            section.Children.Add(grid);
+
+            PalettePanel.Children.Add(new Border
+            {
+                Background = SolidColorBrush.Parse("#FFF8FAFC"),
+                BorderBrush = SolidColorBrush.Parse("#FFCBD5E1"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(2),
+                Margin = new Thickness(1, 0, 1, 3),
+                Child = section
+            });
+        }
+
+        UpdatePaletteHighlight(CanvasControl.ActiveTool);
+    }
+
+    private void UpdatePaletteHighlight(PaletteItem? activeTool)
+    {
+        var activeBg = SolidColorBrush.Parse("#FFDBEAFE");
+        var activeBorder = SolidColorBrush.Parse("#FF2563EB");
+        var idleBg = Brushes.White;
+        var idleBorder = SolidColorBrush.Parse("#FFE2E8F0");
+
+        SelectToolBtn.Background = activeTool is null ? activeBg : idleBg;
+        SelectToolBtn.BorderBrush = activeTool is null ? activeBorder : idleBorder;
+        SelectToolBtn.BorderThickness = new Thickness(activeTool is null ? 1.5 : 1);
+
+        foreach (var (item, btn) in _paletteButtons)
+        {
+            var isSel = item == activeTool;
+            btn.Background = isSel ? activeBg : idleBg;
+            btn.BorderBrush = isSel ? activeBorder : idleBorder;
+            btn.BorderThickness = new Thickness(isSel ? 1.5 : 1);
         }
     }
 
@@ -510,7 +751,7 @@ public partial class MainWindow : Window
         CanvasControl.ActiveTool = item;
         StatusText.Text = item.IsRelation
             ? $"Link tool '{item.Label}': click source node, then target node."
-            : $"Create tool '{item.Label}': click anywhere on canvas.";
+            : $"Create tool '{item.Label}': click on canvas to place.";
     }
 
     private void RefreshInspector()
@@ -533,6 +774,7 @@ public partial class MainWindow : Window
                 RelDstRoleBox.Text = rel.TargetRole;
                 RelDstMultBox.Text = rel.TargetMultiplicity;
                 RelOrthogonalCheck.IsChecked = _selectedEdge.IsOrthogonal;
+                UpdateSymbolPanelState();
                 return;
             }
         }
@@ -559,6 +801,15 @@ public partial class MainWindow : Window
                 OperationsList.SelectedIndex = prevOpIdx;
         }
 
+        UpdateSymbolPanelState();
+    }
+
+    private void UpdateSymbolPanelState()
+    {
+        var hasNode = _selectedNode is not null;
+        SymbolEmptyHint.IsVisible = !hasNode;
+        SymbolEditorPanel.IsEnabled = hasNode;
+
         if (_selectedNode is not null)
         {
             SymFillBox.Text = _selectedNode.Style.FillColor;
@@ -567,6 +818,24 @@ public partial class MainWindow : Window
             SymShowAttrCheck.IsChecked = _selectedNode.Style.ShowAttributes;
             SymShowOpsCheck.IsChecked = _selectedNode.Style.ShowOperations;
         }
+        else
+        {
+            SymFillBox.Text = string.Empty;
+            SymStrokeBox.Text = string.Empty;
+            SymFontSizeBox.Text = string.Empty;
+            SymShowAttrCheck.IsChecked = false;
+            SymShowOpsCheck.IsChecked = false;
+        }
+    }
+
+    private void AdjustSelectedClassifierHeight()
+    {
+        if (_selectedElement is null || _selectedNode is null) return;
+        if (_selectedElement.ElementType is not ("uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType")) return;
+
+        var preferred = DiagramCanvas.ComputePreferredClassifierHeight(_selectedElement, _selectedNode.Style);
+        if (preferred > _selectedNode.Height)
+            _selectedNode.Height = preferred;
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -645,11 +914,20 @@ public partial class MainWindow : Window
 
         if (ModelTree.SelectedItem is ModelTreeNode treeNode)
         {
-            _selectedEdge = null;
-            _selectedElement = treeNode.Element;
-            _selectedNode = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == treeNode.Element.Id);
-            CanvasControl.SelectByElementId(treeNode.Element.Id, raiseEvent: false);
-            RefreshInspector();
+            if (treeNode.Diagram is not null)
+            {
+                SwitchActiveDiagram(treeNode.Diagram);
+                return;
+            }
+
+            if (treeNode.Element is not null)
+            {
+                _selectedEdge = null;
+                _selectedElement = treeNode.Element;
+                _selectedNode = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == treeNode.Element.Id);
+                CanvasControl.SelectByElementId(treeNode.Element.Id, raiseEvent: false);
+                RefreshInspector();
+            }
         }
     }
 
@@ -694,6 +972,8 @@ public partial class MainWindow : Window
             IsStatic = AttrStaticCheck.IsChecked == true
         };
         _commands.Execute(new AddAttributeCommand(_selectedElement, attr));
+        AdjustSelectedClassifierHeight();
+        CanvasControl.InvalidateVisual();
         AttrNameBox.Text = string.Empty;
         AttrMultBox.Text = string.Empty;
     }
@@ -735,6 +1015,8 @@ public partial class MainWindow : Window
             IsAbstract = OpAbstractCheck.IsChecked == true
         };
         _commands.Execute(new AddOperationCommand(_selectedElement, op));
+        AdjustSelectedClassifierHeight();
+        CanvasControl.InvalidateVisual();
         OpNameBox.Text = string.Empty;
         OpParamsBox.Text = string.Empty;
     }
@@ -846,6 +1128,8 @@ public partial class MainWindow : Window
 
     private void OnUndoClick(object? sender, RoutedEventArgs e) => _commands.Undo();
     private void OnRedoClick(object? sender, RoutedEventArgs e) => _commands.Redo();
+    private void OnZoomInClick(object? sender, RoutedEventArgs e) => CanvasControl.ZoomBy(1.15);
+    private void OnZoomOutClick(object? sender, RoutedEventArgs e) => CanvasControl.ZoomBy(0.87);
 
     private void OnCopyClick(object? sender, RoutedEventArgs e)
     {
@@ -889,6 +1173,7 @@ public partial class MainWindow : Window
                 Y = origNode.Y + offset,
                 Width = origNode.Width,
                 Height = origNode.Height,
+                ZIndex = origNode.ZIndex,
                 Style = origNode.Style.Clone()
             };
 
@@ -1104,18 +1389,17 @@ public partial class MainWindow : Window
 
     private void OnFitToWindowClick(object? sender, RoutedEventArgs e) => CanvasControl.FitToWindow();
 
+    private void OnGridToggleChanged(object? sender, RoutedEventArgs e)
+    {
+        CanvasControl.ShowGrid = GridToggleBtn.IsChecked == true;
+        CanvasControl.InvalidateVisual();
+    }
+
     private void OnSnapToggleChanged(object? sender, RoutedEventArgs e)
     {
         CanvasControl.SnapToGrid = SnapToggleBtn.IsChecked == true;
         StatusText.Text = CanvasControl.SnapToGrid ? "Grid Snap: ON" : "Grid Snap: OFF";
     }
-
-    private void OnAlignLeftClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.Left);
-    private void OnAlignCenterClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.CenterX);
-    private void OnAlignRightClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.Right);
-    private void OnAlignTopClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.Top);
-    private void OnDistributeHClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.DistributeHorizontal);
-    private void OnDistributeVClick(object? sender, RoutedEventArgs e) => CanvasControl.AlignSelected(AlignmentKind.DistributeVertical);
 
     private void OnResetViewClick(object? sender, RoutedEventArgs e)
     {
@@ -1133,7 +1417,7 @@ public partial class MainWindow : Window
         MinimapContainer.IsVisible = show;
         MinimapSplitter.IsVisible = show;
         LeftSplitGrid.RowDefinitions[1].Height = show ? new GridLength(4) : new GridLength(0);
-        LeftSplitGrid.RowDefinitions[2].Height = show ? new GridLength(165) : new GridLength(0);
+        LeftSplitGrid.RowDefinitions[2].Height = show ? new GridLength(160) : new GridLength(0);
         UpdateViewMenuHeaders();
     }
 
@@ -1150,14 +1434,6 @@ public partial class MainWindow : Window
         PythonTab.IsVisible = !PythonTab.IsVisible;
         if (PythonTab.IsVisible) BottomPane.SelectedItem = PythonTab;
         else if (BottomPane.SelectedItem == PythonTab) BottomPane.SelectedItem = AuditTab;
-        UpdateViewMenuHeaders();
-    }
-
-    private void OnToggleModulesViewClick(object? sender, RoutedEventArgs e)
-    {
-        ModulesTab.IsVisible = !ModulesTab.IsVisible;
-        if (ModulesTab.IsVisible) LeftPane.SelectedItem = ModulesTab;
-        else if (LeftPane.SelectedItem == ModulesTab) LeftPane.SelectedIndex = 0;
         UpdateViewMenuHeaders();
     }
 
@@ -1240,13 +1516,6 @@ public partial class MainWindow : Window
         RefreshAllViews();
     }
 
-    private void OnNewDemoClick(object? sender, RoutedEventArgs e)
-    {
-        _hasActiveProject = true;
-        StartupOverlay.IsVisible = false;
-        LoadProject(SampleProjectFactory.CreateDemoProject(_registry), null);
-    }
-
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
         if (!string.IsNullOrWhiteSpace(_currentProjectPath))
@@ -1267,16 +1536,13 @@ public partial class MainWindow : Window
         await SaveProjectAsAsync();
     }
 
-    private async void OnSaveProjectAsClick(object? sender, RoutedEventArgs e) =>
-        await SaveProjectAsAsync();
-
     private async Task SaveProjectAsAsync()
     {
         try
         {
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Save Project As",
+                Title = "Save Project",
                 SuggestedFileName = $"{_project.Name}.mproj",
                 FileTypeChoices =
                 [
@@ -1287,7 +1553,7 @@ public partial class MainWindow : Window
             if (file is null) return;
             _currentProjectPath = file.Path.LocalPath;
             ProjectSerializer.Save(_project, _currentProjectPath);
-            Title = $"ModelioClone 6.2 - {_project.Name} ({_currentProjectPath})";
+            Title = $"{_project.Name} - ModelioClone ({_currentProjectPath})";
             StatusText.Text = $"Saved to {_currentProjectPath}";
         }
         catch (Exception ex) { StatusText.Text = $"Save failed: {ex.Message}"; }
@@ -1336,11 +1602,5 @@ public partial class MainWindow : Window
             StatusText.Text = $"Exported PNG: {file.Path.LocalPath}";
         }
         catch (Exception ex) { StatusText.Text = $"PNG export failed: {ex.Message}"; }
-    }
-
-    private void OnStartupCloseClick(object? sender, RoutedEventArgs e)
-    {
-        _hasActiveProject = true;
-        StartupOverlay.IsVisible = false;
     }
 }

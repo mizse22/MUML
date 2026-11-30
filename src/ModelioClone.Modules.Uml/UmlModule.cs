@@ -7,79 +7,109 @@ public sealed class UmlModule : IModelingModule
 {
     public string Id => "uml";
     public string Name => "UML2 Modeler";
-    public string Version => "6.2.0";
+    public string Version => "5.4.0";
 
     public IReadOnlyList<string> ElementTypes { get; } =
     [
-        "uml:Package", "uml:Class", "uml:Interface", "uml:Enum", "uml:Note",
-        "uml:Lifeline", "uml:Actor",
-        "uml:ActivityInitial", "uml:Action", "uml:Decision", "uml:ForkJoin", "uml:ActivityFinal",
-        "uml:InitialState", "uml:State", "uml:FinalState"
+        "uml:Package", "uml:Class", "uml:Interface", "uml:Enum", "uml:DataType",
+        "uml:Note", "uml:Constraint",
+        "uml:Lifeline", "uml:Actor", "uml:ExecutionSpec", "uml:CombinedFragment", "uml:InteractionUse",
+        "uml:ActivityInitial", "uml:Action", "uml:Decision", "uml:ForkJoin", "uml:ActivityFinal", "uml:FlowFinal",
+        "uml:SendSignal", "uml:AcceptEvent", "uml:TimeEvent", "uml:ObjectNode", "uml:DataStore", "uml:Partition",
+        "uml:InitialState", "uml:State", "uml:CompositeState", "uml:FinalState", "uml:Terminate",
+        "uml:ShallowHistory", "uml:DeepHistory", "uml:EntryPoint", "uml:ExitPoint"
     ];
 
     public IReadOnlyList<string> RelationTypes { get; } =
     [
-        "uml:Association", "uml:Generalization", "uml:Realization",
-        "uml:Aggregation", "uml:Composition", "uml:Dependency",
-        "uml:Message", "uml:AsyncMessage", "uml:ReturnMessage",
-        "uml:ControlFlow", "uml:Transition"
+        "uml:Association", "uml:DirectedAssociation", "uml:Aggregation", "uml:Composition",
+        "uml:Generalization", "uml:Realization", "uml:Dependency",
+        "uml:Message", "uml:AsyncMessage", "uml:ReturnMessage", "uml:CreateMessage", "uml:DestroyMessage", "uml:SelfMessage",
+        "uml:ControlFlow", "uml:ObjectFlow", "uml:Transition"
     ];
 
     public IReadOnlyList<DiagramDefinition> Diagrams { get; } =
     [
         new DiagramDefinition(
             "uml:ClassDiagram",
-            "UML Class Diagram",
+            "Class diagram",
             "uml",
             [
-                new PaletteItem("cls", "Class", "Nodes", "uml:Class", false, "C"),
-                new PaletteItem("iface", "Interface", "Nodes", "uml:Interface", false, "I"),
-                new PaletteItem("enum", "Enum", "Nodes", "uml:Enum", false, "E"),
-                new PaletteItem("pkg", "Package", "Nodes", "uml:Package", false, "P"),
-                new PaletteItem("note", "Note", "Nodes", "uml:Note", false, "N"),
-                new PaletteItem("assoc", "Association", "Links", "uml:Association", true, "—"),
-                new PaletteItem("gen", "Generalization", "Links", "uml:Generalization", true, "▷"),
-                new PaletteItem("real", "Realization", "Links", "uml:Realization", true, "⇢"),
-                new PaletteItem("agg", "Aggregation", "Links", "uml:Aggregation", true, "◇"),
-                new PaletteItem("comp", "Composition", "Links", "uml:Composition", true, "◆"),
-                new PaletteItem("dep", "Dependency", "Links", "uml:Dependency", true, "→")
+                new PaletteItem("cls", "Class", "Class model", "uml:Class", false, "C"),
+                new PaletteItem("iface", "Interface", "Class model", "uml:Interface", false, "I"),
+                new PaletteItem("enum", "Enumeration", "Class model", "uml:Enum", false, "E"),
+                new PaletteItem("dtype", "DataType", "Class model", "uml:DataType", false, "D"),
+                new PaletteItem("pkg", "Package", "Class model", "uml:Package", false, "P"),
+                new PaletteItem("assoc", "Association", "Class model", "uml:Association", true, "—"),
+                new PaletteItem("dassoc", "Directed Association", "Class model", "uml:DirectedAssociation", true, "→"),
+                new PaletteItem("agg", "Aggregation", "Class model", "uml:Aggregation", true, "◇"),
+                new PaletteItem("comp", "Composition", "Class model", "uml:Composition", true, "◆"),
+                new PaletteItem("gen", "Generalization", "Class model", "uml:Generalization", true, "▷"),
+                new PaletteItem("real", "Realization", "Class model", "uml:Realization", true, "⇢"),
+                new PaletteItem("dep", "Dependency", "Class model", "uml:Dependency", true, "⇢"),
+                new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
+                new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
+            ]),
+        new DiagramDefinition(
+            "uml:ActivityDiagram",
+            "Activity diagram",
+            "uml",
+            [
+                new PaletteItem("act", "Action", "Control nodes", "uml:Action", false, "A"),
+                new PaletteItem("ainit", "Initial Node", "Control nodes", "uml:ActivityInitial", false, "●"),
+                new PaletteItem("afinal", "Activity Final", "Control nodes", "uml:ActivityFinal", false, "◉"),
+                new PaletteItem("ffinal", "Flow Final", "Control nodes", "uml:FlowFinal", false, "⊗"),
+                new PaletteItem("dec", "Decision / Merge", "Control nodes", "uml:Decision", false, "◇"),
+                new PaletteItem("fork", "Fork / Join", "Control nodes", "uml:ForkJoin", false, "▬"),
+                new PaletteItem("send", "Send Signal", "Events", "uml:SendSignal", false, "▷"),
+                new PaletteItem("accept", "Accept Event", "Events", "uml:AcceptEvent", false, "◁"),
+                new PaletteItem("time", "Time Event", "Events", "uml:TimeEvent", false, "⌛"),
+                new PaletteItem("obj", "Object Node", "Data nodes", "uml:ObjectNode", false, "▭"),
+                new PaletteItem("ds", "Data Store", "Data nodes", "uml:DataStore", false, "DS"),
+                new PaletteItem("cflow", "Control Flow", "Flows", "uml:ControlFlow", true, "→"),
+                new PaletteItem("oflow", "Object Flow", "Flows", "uml:ObjectFlow", true, "⇢"),
+                new PaletteItem("part", "Partition (Swimlane)", "Partitions", "uml:Partition", false, "▦"),
+                new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
+                new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ]),
         new DiagramDefinition(
             "uml:SequenceDiagram",
-            "UML Sequence Diagram",
+            "Sequence diagram",
             "uml",
             [
                 new PaletteItem("life", "Lifeline", "Nodes", "uml:Lifeline", false, "L"),
                 new PaletteItem("actor", "Actor", "Nodes", "uml:Actor", false, "A"),
-                new PaletteItem("note", "Note", "Nodes", "uml:Note", false, "N"),
-                new PaletteItem("msg", "Sync Message", "Links", "uml:Message", true, "▶"),
-                new PaletteItem("amsg", "Async Message", "Links", "uml:AsyncMessage", true, "→"),
-                new PaletteItem("rmsg", "Return Message", "Links", "uml:ReturnMessage", true, "⇢")
-            ]),
-        new DiagramDefinition(
-            "uml:ActivityDiagram",
-            "UML Activity Diagram",
-            "uml",
-            [
-                new PaletteItem("ainit", "Initial Node", "Nodes", "uml:ActivityInitial", false, "●"),
-                new PaletteItem("act", "Action", "Nodes", "uml:Action", false, "A"),
-                new PaletteItem("dec", "Decision / Merge", "Nodes", "uml:Decision", false, "◇"),
-                new PaletteItem("fork", "Fork / Join", "Nodes", "uml:ForkJoin", false, "▬"),
-                new PaletteItem("afinal", "Activity Final", "Nodes", "uml:ActivityFinal", false, "◉"),
-                new PaletteItem("note", "Note", "Nodes", "uml:Note", false, "N"),
-                new PaletteItem("flow", "Control Flow", "Links", "uml:ControlFlow", true, "→")
+                new PaletteItem("exec", "Execution Specification", "Nodes", "uml:ExecutionSpec", false, "▮"),
+                new PaletteItem("frag", "Combined Fragment", "Nodes", "uml:CombinedFragment", false, "alt"),
+                new PaletteItem("iuse", "Interaction Use", "Nodes", "uml:InteractionUse", false, "ref"),
+                new PaletteItem("msg", "Synchronous Message", "Messages", "uml:Message", true, "▶"),
+                new PaletteItem("amsg", "Asynchronous Message", "Messages", "uml:AsyncMessage", true, "→"),
+                new PaletteItem("rmsg", "Reply / Return Message", "Messages", "uml:ReturnMessage", true, "⇢"),
+                new PaletteItem("cmsg", "Create Message", "Messages", "uml:CreateMessage", true, "+→"),
+                new PaletteItem("dmsg", "Destroy Message", "Messages", "uml:DestroyMessage", true, "→✕"),
+                new PaletteItem("smsg", "Self Message", "Messages", "uml:SelfMessage", true, "↩"),
+                new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
+                new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ]),
         new DiagramDefinition(
             "uml:StateDiagram",
-            "UML State Machine Diagram",
+            "State Machine diagram",
             "uml",
             [
-                new PaletteItem("init", "Initial State", "Nodes", "uml:InitialState", false, "●"),
-                new PaletteItem("state", "State", "Nodes", "uml:State", false, "S"),
-                new PaletteItem("dec", "Choice", "Nodes", "uml:Decision", false, "◇"),
-                new PaletteItem("final", "Final State", "Nodes", "uml:FinalState", false, "◉"),
-                new PaletteItem("note", "Note", "Nodes", "uml:Note", false, "N"),
-                new PaletteItem("trans", "Transition", "Links", "uml:Transition", true, "→")
+                new PaletteItem("state", "State", "State Model", "uml:State", false, "S"),
+                new PaletteItem("cstate", "Composite State", "State Model", "uml:CompositeState", false, "回"),
+                new PaletteItem("trans", "Transition", "State Model", "uml:Transition", true, "→"),
+                new PaletteItem("init", "Initial State", "State Model", "uml:InitialState", false, "●"),
+                new PaletteItem("final", "Final State", "State Model", "uml:FinalState", false, "◉"),
+                new PaletteItem("term", "Terminate", "State Model", "uml:Terminate", false, "✕"),
+                new PaletteItem("dec", "Choice", "State Model", "uml:Decision", false, "◇"),
+                new PaletteItem("fork", "Fork / Join", "State Model", "uml:ForkJoin", false, "▬"),
+                new PaletteItem("shist", "Shallow History", "State Model", "uml:ShallowHistory", false, "H"),
+                new PaletteItem("dhist", "Deep History", "State Model", "uml:DeepHistory", false, "H*"),
+                new PaletteItem("entry", "Entry Point", "State Model", "uml:EntryPoint", false, "○"),
+                new PaletteItem("exit", "Exit Point", "State Model", "uml:ExitPoint", false, "⊗"),
+                new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
+                new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ])
     ];
 
@@ -92,19 +122,29 @@ public sealed class UmlModule : IModelingModule
 
     public SymbolStyle GetDefaultStyle(string elementType) => elementType switch
     {
-        "uml:Class" => new SymbolStyle { FillColor = "#FFFFF6D6", StrokeColor = "#FF3A4F6A" },
-        "uml:Interface" => new SymbolStyle { FillColor = "#FFE3F2FD", StrokeColor = "#FF1E5F9C" },
-        "uml:Enum" => new SymbolStyle { FillColor = "#FFE8F5E9", StrokeColor = "#FF2E7D32" },
-        "uml:Package" => new SymbolStyle { FillColor = "#FFF3E5F5", StrokeColor = "#FF6A1B9A" },
-        "uml:Lifeline" => new SymbolStyle { FillColor = "#FFF8FAFC", StrokeColor = "#FF334155" },
-        "uml:Actor" => new SymbolStyle { FillColor = "#FFFFFFFF", StrokeColor = "#FF263238" },
-        "uml:Action" => new SymbolStyle { FillColor = "#FFE8F0FE", StrokeColor = "#FF1A73E8" },
-        "uml:Decision" => new SymbolStyle { FillColor = "#FFFFF8E1", StrokeColor = "#FFEF6C00" },
-        "uml:ForkJoin" => new SymbolStyle { FillColor = "#FF1E293B", StrokeColor = "#FF1E293B" },
-        "uml:State" => new SymbolStyle { FillColor = "#FFE0F7FA", StrokeColor = "#FF006064" },
-        "uml:InitialState" or "uml:ActivityInitial" => new SymbolStyle { FillColor = "#FF263238", StrokeColor = "#FF263238" },
-        "uml:FinalState" or "uml:ActivityFinal" => new SymbolStyle { FillColor = "#FF263238", StrokeColor = "#FF263238" },
-        "uml:Note" => new SymbolStyle { FillColor = "#FFFFF9C4", StrokeColor = "#FFF9A825" },
-        _ => new SymbolStyle()
+        "uml:Class" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:Interface" => new SymbolStyle { FillColor = "#FFEDF5FF", StrokeColor = "#FF3B73B9" },
+        "uml:Enum" => new SymbolStyle { FillColor = "#FFF2FAF2", StrokeColor = "#FF3E7B3E" },
+        "uml:DataType" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF8C6D1F" },
+        "uml:Package" => new SymbolStyle { FillColor = "#FFFFF8DC", StrokeColor = "#FFA67C2E" },
+        "uml:Note" => new SymbolStyle { FillColor = "#FFFFF9C4", StrokeColor = "#FFC9A227" },
+        "uml:Constraint" => new SymbolStyle { FillColor = "#FFF8FAFC", StrokeColor = "#FF64748B", IsDashed = true },
+        "uml:Lifeline" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:Actor" => new SymbolStyle { FillColor = "#FFFFFFFF", StrokeColor = "#FF7C5E1A" },
+        "uml:ExecutionSpec" => new SymbolStyle { FillColor = "#FFFFF4C2", StrokeColor = "#FF9C7A2C" },
+        "uml:CombinedFragment" => new SymbolStyle { FillColor = "#18FFF8DC", StrokeColor = "#FF8C6D1F" },
+        "uml:InteractionUse" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF8C6D1F" },
+        "uml:Action" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:Decision" => new SymbolStyle { FillColor = "#FFFFF8DC", StrokeColor = "#FF9C7A2C" },
+        "uml:ForkJoin" => new SymbolStyle { FillColor = "#FF7C5E1A", StrokeColor = "#FF5C430D" },
+        "uml:SendSignal" or "uml:AcceptEvent" or "uml:TimeEvent" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:ObjectNode" or "uml:DataStore" => new SymbolStyle { FillColor = "#FFFFF8DC", StrokeColor = "#FF8C6D1F" },
+        "uml:Partition" => new SymbolStyle { FillColor = "#14FFF8DC", StrokeColor = "#FFA67C2E" },
+        "uml:State" or "uml:CompositeState" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:InitialState" or "uml:ActivityInitial" => new SymbolStyle { FillColor = "#FF8C6D1F", StrokeColor = "#FF6E5312" },
+        "uml:FinalState" or "uml:ActivityFinal" or "uml:FlowFinal" or "uml:Terminate"
+            or "uml:ShallowHistory" or "uml:DeepHistory" or "uml:EntryPoint" or "uml:ExitPoint" =>
+            new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF8C6D1F" },
+        _ => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" }
     };
 }

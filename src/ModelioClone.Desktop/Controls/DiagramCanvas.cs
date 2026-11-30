@@ -1,36 +1,22 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using ModelioClone.Core.Commands;
 using ModelioClone.Core.Diagrams;
 using ModelioClone.Core.Model;
 using ModelioClone.Core.Modules;
 using ModelioClone.Core.Project;
-using ModelioClone.Desktop.Export;
 
 namespace ModelioClone.Desktop.Controls;
-
-public enum AlignmentKind
-{
-    Left,
-    CenterX,
-    Right,
-    Top,
-    CenterY,
-    Bottom,
-    DistributeHorizontal,
-    DistributeVertical
-}
 
 public sealed class DiagramCanvas : Control
 {
     private readonly HashSet<DiagramNode> _selectedNodes = [];
     private readonly Dictionary<DiagramNode, Point> _dragOrigPositions = [];
+    private PaletteItem? _activeTool;
     private bool _isDraggingSelection;
     private DiagramNode? _resizingNode;
     private DiagramNode? _linkSourceNode;
@@ -49,9 +35,22 @@ public sealed class DiagramCanvas : Control
     public Diagram? Diagram { get; set; }
     public CommandManager? CommandManager { get; set; }
     public ModuleRegistry? Registry { get; set; }
-    public PaletteItem? ActiveTool { get; set; }
+    public bool ShowGrid { get; set; } = true;
     public bool SnapToGrid { get; set; } = true;
     public double GridSize { get; set; } = 10;
+
+    public PaletteItem? ActiveTool
+    {
+        get => _activeTool;
+        set
+        {
+            if (_activeTool == value) return;
+            _activeTool = value;
+            _linkSourceNode = null;
+            ActiveToolChanged?.Invoke(_activeTool);
+            InvalidateVisual();
+        }
+    }
 
     public DiagramNode? SelectedNode { get; private set; }
     public DiagramEdge? SelectedEdge { get; private set; }
@@ -59,6 +58,7 @@ public sealed class DiagramCanvas : Control
 
     public event Action<DiagramNode?, IReadOnlyCollection<DiagramNode>>? SelectionChanged;
     public event Action<DiagramEdge?>? EdgeSelectionChanged;
+    public event Action<PaletteItem?>? ActiveToolChanged;
     public event Action? ModelMutated;
     public event Action? ViewportChanged;
     public event Action<string>? StatusChanged;
@@ -135,6 +135,20 @@ public sealed class DiagramCanvas : Control
         ViewportChanged?.Invoke();
     }
 
+    public void ZoomBy(double factor)
+    {
+        if (Diagram is null) return;
+        var nextZoom = Math.Clamp(Diagram.Zoom * factor, 0.25, 3.0);
+        var center = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var before = ScreenToWorld(center);
+        Diagram.Zoom = nextZoom;
+        Diagram.PanX = center.X - before.X * Diagram.Zoom;
+        Diagram.PanY = center.Y - before.Y * Diagram.Zoom;
+        StatusChanged?.Invoke($"Zoom: {Diagram.Zoom * 100:0}%");
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
     public void FitToWindow(double padding = 40)
     {
         if (Diagram is null || Diagram.Nodes.Count == 0 || Bounds.Width < 20 || Bounds.Height < 20)
@@ -158,39 +172,19 @@ public sealed class DiagramCanvas : Control
         ViewportChanged?.Invoke();
     }
 
+    public static double ComputePreferredClassifierHeight(ModelElement elem, SymbolStyle style)
+    {
+        double h = 14 + style.FontSize + 10;
+        if (!string.IsNullOrWhiteSpace(elem.Stereotype) || elem.ElementType is "uml:Interface" or "uml:Enum" or "uml:DataType")
+            h += 14;
+        if (style.ShowAttributes && elem.Attributes.Count > 0)
+            h += 10 + elem.Attributes.Count * 15;
+        if (style.ShowOperations && elem.Operations.Count > 0)
+            h += 10 + elem.Operations.Count * 15;
+        return Math.Max(54, Math.Ceiling(h / 10.0) * 10.0);
+    }
+
     public void ExportToPng(string filePath, double scale = 2.0)
-    {
-        using var rtb = RenderDiagramBitmap(scale, out _);
-        rtb.Save(filePath);
-    }
-
-    public void ExportToPdf(string filePath, double scale = 2.0)
-    {
-        using var rtb = RenderDiagramBitmap(scale, out var logicalSize);
-        var w = rtb.PixelSize.Width;
-        var h = rtb.PixelSize.Height;
-        var stride = w * 4;
-        var pixels = new byte[stride * h];
-        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
-        try
-        {
-            rtb.CopyPixels(new PixelRect(0, 0, w, h), handle.AddrOfPinnedObject(), pixels.Length, stride);
-        }
-        finally
-        {
-            handle.Free();
-        }
-
-        if (rtb.Format == PixelFormats.Bgra8888)
-        {
-            for (int i = 0; i < pixels.Length; i += 4)
-                (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
-        }
-
-        PdfImageWriter.SaveRgbaAsPdf(filePath, pixels, w, h, stride, logicalSize.Width, logicalSize.Height);
-    }
-
-    private RenderTargetBitmap RenderDiagramBitmap(double scale, out Size logicalSize)
     {
         const double pad = 35;
         Rect contentBounds;
@@ -207,93 +201,26 @@ public sealed class DiagramCanvas : Control
             contentBounds = new Rect(minX, minY, Math.Max(300, maxX - minX), Math.Max(200, maxY - minY));
         }
 
-        logicalSize = contentBounds.Size;
         var pxW = Math.Clamp((int)Math.Ceiling(contentBounds.Width * scale), 1, 8192);
         var pxH = Math.Clamp((int)Math.Ceiling(contentBounds.Height * scale), 1, 8192);
-        var rtb = new RenderTargetBitmap(new PixelSize(pxW, pxH), new Vector(96 * scale, 96 * scale));
+        using var rtb = new RenderTargetBitmap(new PixelSize(pxW, pxH), new Vector(96 * scale, 96 * scale));
 
-        using var ctx = rtb.CreateDrawingContext();
-        ctx.FillRectangle(Brushes.White, new Rect(0, 0, contentBounds.Width, contentBounds.Height));
-        if (Project is not null && Diagram is not null)
+        using (var ctx = rtb.CreateDrawingContext())
         {
-            using (ctx.PushTransform(Matrix.CreateTranslation(-contentBounds.X, -contentBounds.Y)))
+            ctx.FillRectangle(Brushes.White, new Rect(0, 0, contentBounds.Width, contentBounds.Height));
+            if (Project is not null && Diagram is not null)
             {
-                foreach (var node in Diagram.Nodes.OrderBy(n => n.ZIndex))
-                    DrawNode(ctx, node, isExport: true);
-                foreach (var edge in Diagram.Edges)
-                    DrawEdge(ctx, edge, isExport: true);
+                using (ctx.PushTransform(Matrix.CreateTranslation(-contentBounds.X, -contentBounds.Y)))
+                {
+                    foreach (var node in Diagram.Nodes.OrderBy(n => n.ZIndex))
+                        DrawNode(ctx, node, isExport: true);
+                    foreach (var edge in Diagram.Edges)
+                        DrawEdge(ctx, edge, isExport: true);
+                }
             }
         }
 
-        return rtb;
-    }
-
-    public void AlignSelected(AlignmentKind kind)
-    {
-        if (CommandManager is null || _selectedNodes.Count < 2)
-            return;
-
-        var nodes = _selectedNodes.ToList();
-        var moves = new List<IModelCommand>();
-
-        switch (kind)
-        {
-            case AlignmentKind.Left:
-                var left = nodes.Min(n => n.X);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, left, n.Y)));
-                break;
-            case AlignmentKind.CenterX:
-                var avgCx = nodes.Average(n => n.X + n.Width / 2);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, Snap(avgCx - n.Width / 2), n.Y)));
-                break;
-            case AlignmentKind.Right:
-                var right = nodes.Max(n => n.X + n.Width);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, right - n.Width, n.Y)));
-                break;
-            case AlignmentKind.Top:
-                var top = nodes.Min(n => n.Y);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, n.X, top)));
-                break;
-            case AlignmentKind.CenterY:
-                var avgCy = nodes.Average(n => n.Y + n.Height / 2);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, n.X, Snap(avgCy - n.Height / 2))));
-                break;
-            case AlignmentKind.Bottom:
-                var bottom = nodes.Max(n => n.Y + n.Height);
-                moves.AddRange(nodes.Select(n => new MoveNodeCommand(n, n.X, bottom - n.Height)));
-                break;
-            case AlignmentKind.DistributeHorizontal when nodes.Count >= 3:
-                var orderedX = nodes.OrderBy(n => n.X).ToList();
-                var totalSpanX = (orderedX[^1].X + orderedX[^1].Width) - orderedX[0].X;
-                var totalWidth = orderedX.Sum(n => n.Width);
-                var gapX = (totalSpanX - totalWidth) / (orderedX.Count - 1);
-                var curX = orderedX[0].X;
-                foreach (var n in orderedX)
-                {
-                    moves.Add(new MoveNodeCommand(n, Snap(curX), n.Y));
-                    curX += n.Width + gapX;
-                }
-                break;
-            case AlignmentKind.DistributeVertical when nodes.Count >= 3:
-                var orderedY = nodes.OrderBy(n => n.Y).ToList();
-                var totalSpanY = (orderedY[^1].Y + orderedY[^1].Height) - orderedY[0].Y;
-                var totalHeight = orderedY.Sum(n => n.Height);
-                var gapY = (totalSpanY - totalHeight) / (orderedY.Count - 1);
-                var curY = orderedY[0].Y;
-                foreach (var n in orderedY)
-                {
-                    moves.Add(new MoveNodeCommand(n, n.X, Snap(curY)));
-                    curY += n.Height + gapY;
-                }
-                break;
-        }
-
-        if (moves.Count > 0)
-        {
-            CommandManager.Execute(new CompositeCommand($"Align ({kind})", moves));
-            StatusChanged?.Invoke($"Aligned {nodes.Count} nodes ({kind})");
-            InvalidateVisual();
-        }
+        rtb.Save(filePath);
     }
 
     public override void Render(DrawingContext context)
@@ -304,7 +231,8 @@ public sealed class DiagramCanvas : Control
         if (Project is null || Diagram is null)
             return;
 
-        DrawGrid(context);
+        if (ShowGrid)
+            DrawGrid(context);
 
         using (context.PushTransform(Matrix.CreateTranslation(Diagram.PanX, Diagram.PanY)))
         using (context.PushTransform(Matrix.CreateScale(Diagram.Zoom, Diagram.Zoom)))
@@ -318,8 +246,7 @@ public sealed class DiagramCanvas : Control
             if (_linkSourceNode is not null)
             {
                 var srcCenter = GetCenter(_linkSourceNode);
-                var previewPen = new Pen(Brushes.DodgerBlue, 1.5, DashStyle.Dash);
-                context.DrawLine(previewPen, srcCenter, _hoverWorld);
+                context.DrawLine(new Pen(Brushes.DodgerBlue, 1.5, DashStyle.Dash), srcCenter, _hoverWorld);
             }
 
             if (_isMarqueeSelecting)
@@ -339,7 +266,7 @@ public sealed class DiagramCanvas : Control
         double step = 20 * Diagram.Zoom;
         if (step < 8) return;
 
-        var pen = new Pen(new SolidColorBrush(Color.Parse("#FFF1F5F9")), 1);
+        var pen = new Pen(new SolidColorBrush(Color.Parse("#FFF3F4F6")), 1);
         double offsetX = Diagram.PanX % step;
         double offsetY = Diagram.PanY % step;
 
@@ -353,8 +280,8 @@ public sealed class DiagramCanvas : Control
     {
         var elem = Project!.FindElement(node.ElementId);
         var rect = new Rect(node.X, node.Y, node.Width, node.Height);
-        var fill = ParseBrush(node.Style.FillColor, "#FFFFF6D6");
-        var stroke = ParseBrush(node.Style.StrokeColor, "#FF3A4F6A");
+        var fill = ParseBrush(node.Style.FillColor, "#FFFFFCE8");
+        var stroke = ParseBrush(node.Style.StrokeColor, "#FF9C7A2C");
         var textBrush = ParseBrush(node.Style.TextColor, "#FF1E1E1E");
         var pen = new Pen(stroke, node.Style.StrokeThickness, node.Style.IsDashed ? DashStyle.Dash : null);
         var type = elem?.ElementType ?? string.Empty;
@@ -366,8 +293,7 @@ public sealed class DiagramCanvas : Control
                 {
                     var headRect = new Rect(rect.X, rect.Y, rect.Width, Math.Min(82, rect.Height * 0.4));
                     DrawActor(context, headRect, pen, textBrush, elem?.Name ?? "Actor", node.Style.FontSize);
-                    var dashedPen = new Pen(stroke, 1.5, DashStyle.Dash);
-                    context.DrawLine(dashedPen, new Point(rect.Center.X, headRect.Bottom + 4), new Point(rect.Center.X, rect.Bottom));
+                    context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headRect.Bottom + 4), new Point(rect.Center.X, rect.Bottom));
                 }
                 else
                 {
@@ -376,11 +302,41 @@ public sealed class DiagramCanvas : Control
                 break;
 
             case "uml:Lifeline":
-                var headerH = Math.Min(38, rect.Height * 0.3);
+                var headerH = Math.Min(36, rect.Height * 0.3);
                 var headerRect = new Rect(rect.X, rect.Y, rect.Width, headerH);
                 context.DrawRectangle(fill, pen, headerRect, 2, 2);
                 DrawCenteredText(context, elem?.Name ?? "Lifeline", headerRect, textBrush, node.Style.FontSize, true);
-                context.DrawLine(new Pen(stroke, 1.5, DashStyle.Dash), new Point(rect.Center.X, headerRect.Bottom), new Point(rect.Center.X, rect.Bottom));
+                context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headerRect.Bottom), new Point(rect.Center.X, rect.Bottom));
+                break;
+
+            case "uml:ExecutionSpec":
+                context.DrawRectangle(fill, pen, rect, 1, 1);
+                break;
+
+            case "uml:CombinedFragment" or "uml:InteractionUse":
+                context.DrawRectangle(fill, pen, rect);
+                var opLabel = type == "uml:InteractionUse" ? "ref" : (elem?.Name is { Length: > 0 } nm ? nm : "alt");
+                var tabW = Math.Min(rect.Width * 0.55, Math.Max(48, opLabel.Length * 8 + 20));
+                DrawPolygon(context, ParseBrush("#FFFFF8DC", "#FFFFF8DC"), pen,
+                [
+                    new(rect.Left, rect.Top),
+                    new(rect.Left + tabW, rect.Top),
+                    new(rect.Left + tabW, rect.Top + 16),
+                    new(rect.Left + tabW - 8, rect.Top + 22),
+                    new(rect.Left, rect.Top + 22)
+                ]);
+                DrawSingleLine(context, opLabel, rect.X + 6, rect.Y + 4, tabW - 12, textBrush, 11, true, false, false, false);
+                if (type == "uml:InteractionUse" && !string.IsNullOrWhiteSpace(elem?.Name))
+                    DrawCenteredText(context, elem.Name, rect, textBrush, node.Style.FontSize, false);
+                else if (!string.IsNullOrWhiteSpace(elem?.Documentation))
+                    DrawSingleLine(context, $"[{elem.Documentation}]", rect.X + tabW + 8, rect.Y + 4, rect.Width - tabW - 14, textBrush, 10.5, false, false, false, false);
+                break;
+
+            case "uml:Partition":
+                context.DrawRectangle(fill, pen, rect);
+                var partHeader = new Rect(rect.X, rect.Y, rect.Width, 26);
+                context.DrawRectangle(ParseBrush("#FFFFF8DC", "#FFFFF8DC"), pen, partHeader);
+                DrawCenteredText(context, elem?.Name ?? "Partition", partHeader, textBrush, node.Style.FontSize, true);
                 break;
 
             case "uml:InitialState" or "uml:ActivityInitial":
@@ -390,13 +346,40 @@ public sealed class DiagramCanvas : Control
 
             case "uml:FinalState" or "uml:ActivityFinal":
                 var rOut = Math.Min(rect.Width, rect.Height) / 2 - 2;
-                context.DrawEllipse(Brushes.White, new Pen(stroke, 2.2), rect.Center, rOut, rOut);
+                context.DrawEllipse(Brushes.White, new Pen(stroke, 2), rect.Center, rOut, rOut);
                 context.DrawEllipse(stroke, null, rect.Center, rOut * 0.55, rOut * 0.55);
                 DrawLabelBelow(context, elem?.Name ?? string.Empty, rect, textBrush, 11);
                 break;
 
+            case "uml:FlowFinal" or "uml:ExitPoint":
+                var rFf = Math.Min(rect.Width, rect.Height) / 2 - 2;
+                context.DrawEllipse(Brushes.White, pen, rect.Center, rFf, rFf);
+                var d = rFf * 0.7;
+                context.DrawLine(pen, new Point(rect.Center.X - d, rect.Center.Y - d), new Point(rect.Center.X + d, rect.Center.Y + d));
+                context.DrawLine(pen, new Point(rect.Center.X + d, rect.Center.Y - d), new Point(rect.Center.X - d, rect.Center.Y + d));
+                DrawLabelBelow(context, elem?.Name ?? string.Empty, rect, textBrush, 11);
+                break;
+
+            case "uml:EntryPoint":
+                var rEp = Math.Min(rect.Width, rect.Height) / 2 - 2;
+                context.DrawEllipse(Brushes.White, pen, rect.Center, rEp, rEp);
+                DrawLabelBelow(context, elem?.Name ?? string.Empty, rect, textBrush, 11);
+                break;
+
+            case "uml:Terminate":
+                var txPen = new Pen(stroke, 2.5);
+                context.DrawLine(txPen, rect.TopLeft + new Vector(4, 4), rect.BottomRight - new Vector(4, 4));
+                context.DrawLine(txPen, rect.TopRight + new Vector(-4, 4), rect.BottomLeft + new Vector(4, -4));
+                break;
+
+            case "uml:ShallowHistory" or "uml:DeepHistory":
+                var rH = Math.Min(rect.Width, rect.Height) / 2 - 2;
+                context.DrawEllipse(fill, pen, rect.Center, rH, rH);
+                DrawCenteredText(context, type == "uml:DeepHistory" ? "H*" : "H", rect, textBrush, 12, true);
+                break;
+
             case "uml:Decision":
-                DrawDiamond(context, rect, fill, pen);
+                DrawPolygon(context, fill, pen, [new(rect.Center.X, rect.Top), new(rect.Right, rect.Center.Y), new(rect.Center.X, rect.Bottom), new(rect.Left, rect.Center.Y)]);
                 DrawLabelBelow(context, elem?.Name ?? string.Empty, rect, textBrush, 11);
                 break;
 
@@ -404,18 +387,54 @@ public sealed class DiagramCanvas : Control
                 context.DrawRectangle(fill, pen, rect, 2, 2);
                 break;
 
+            case "uml:SendSignal":
+                var tip = Math.Min(22, rect.Width * 0.2);
+                DrawPolygon(context, fill, pen, [new(rect.Left, rect.Top), new(rect.Right - tip, rect.Top), new(rect.Right, rect.Center.Y), new(rect.Right - tip, rect.Bottom), new(rect.Left, rect.Bottom)]);
+                DrawCenteredText(context, elem?.Name ?? "SendSignal", new Rect(rect.X, rect.Y, rect.Width - tip * 0.5, rect.Height), textBrush, node.Style.FontSize, true);
+                break;
+
+            case "uml:AcceptEvent":
+                var notch = Math.Min(22, rect.Width * 0.2);
+                DrawPolygon(context, fill, pen, [new(rect.Left, rect.Top), new(rect.Right, rect.Top), new(rect.Right, rect.Bottom), new(rect.Left, rect.Bottom), new(rect.Left + notch, rect.Center.Y)]);
+                DrawCenteredText(context, elem?.Name ?? "AcceptEvent", new Rect(rect.X + notch * 0.5, rect.Y, rect.Width - notch * 0.5, rect.Height), textBrush, node.Style.FontSize, true);
+                break;
+
+            case "uml:TimeEvent":
+                DrawPolygon(context, fill, pen, [new(rect.Left + 4, rect.Top), new(rect.Right - 4, rect.Top), rect.Center, new(rect.Right - 4, rect.Bottom), new(rect.Left + 4, rect.Bottom), rect.Center]);
+                DrawLabelBelow(context, elem?.Name ?? "TimeEvent", rect, textBrush, 11);
+                break;
+
+            case "uml:ObjectNode" or "uml:DataStore":
+                context.DrawRectangle(fill, pen, rect, 1, 1);
+                if (type == "uml:DataStore")
+                {
+                    DrawSingleLine(context, "«datastore»", rect.X + 4, rect.Y + 6, rect.Width - 8, textBrush, 10, false, false, false, true);
+                    DrawSingleLine(context, elem?.Name ?? "DataStore", rect.X + 4, rect.Y + 22, rect.Width - 8, textBrush, node.Style.FontSize, true, false, false, true);
+                }
+                else
+                {
+                    DrawCenteredText(context, elem?.Name ?? "Object", rect, textBrush, node.Style.FontSize, true);
+                }
+                break;
+
             case "uml:Action":
                 context.DrawRectangle(fill, pen, rect, 16, 16);
                 DrawCenteredText(context, elem?.Name ?? "Action", rect, textBrush, node.Style.FontSize, true);
                 break;
 
-            case "uml:State":
+            case "uml:State" or "uml:CompositeState":
                 context.DrawRectangle(fill, pen, rect, 12, 12);
-                DrawStateContent(context, elem, rect, pen, textBrush, node.Style.FontSize);
+                DrawStateContent(context, elem, rect, pen, textBrush, node.Style.FontSize, type == "uml:CompositeState");
                 break;
 
             case "uml:Note":
-                DrawNote(context, rect, fill, pen, textBrush, elem?.Documentation is { Length: > 0 } d ? d : elem?.Name ?? "Note", node.Style.FontSize);
+                DrawNote(context, rect, fill, pen, textBrush, elem?.Documentation is { Length: > 0 } dNote ? dNote : elem?.Name ?? "Note", node.Style.FontSize);
+                break;
+
+            case "uml:Constraint":
+                context.DrawRectangle(fill, new Pen(stroke, 1.2, DashStyle.Dash), rect, 4, 4);
+                var bodyText = elem?.Documentation is { Length: > 0 } dCons ? dCons : elem?.Name ?? "constraint";
+                DrawCenteredText(context, $"{{{bodyText}}}", rect, textBrush, node.Style.FontSize - 1, false);
                 break;
 
             case "uml:Package":
@@ -427,7 +446,7 @@ public sealed class DiagramCanvas : Control
                 break;
 
             default:
-                context.DrawRectangle(fill, pen, rect, 3, 3);
+                context.DrawRectangle(fill, pen, rect, 2, 2);
                 DrawClassifierContent(context, node, elem, rect, pen, textBrush);
                 break;
         }
@@ -435,7 +454,7 @@ public sealed class DiagramCanvas : Control
         if (!isExport && _selectedNodes.Contains(node))
         {
             var isPrimary = SelectedNode == node;
-            var selPen = new Pen(isPrimary ? Brushes.DodgerBlue : Brushes.SteelBlue, 1.5, DashStyle.Dash);
+            var selPen = new Pen(isPrimary ? Brushes.DodgerBlue : Brushes.SteelBlue, 1.4, DashStyle.Dash);
             context.DrawRectangle(null, selPen, rect.Inflate(3));
             if (isPrimary)
             {
@@ -446,11 +465,11 @@ public sealed class DiagramCanvas : Control
         }
     }
 
-    private static void DrawStateContent(DrawingContext ctx, ModelElement? elem, Rect rect, IPen pen, IBrush textBrush, double fontSize)
+    private static void DrawStateContent(DrawingContext ctx, ModelElement? elem, Rect rect, IPen pen, IBrush textBrush, double fontSize, bool forceHeader)
     {
         if (elem is null) return;
         var hasBody = !string.IsNullOrWhiteSpace(elem.Documentation);
-        if (!hasBody)
+        if (!hasBody && !forceHeader)
         {
             DrawCenteredText(ctx, elem.Name, rect, textBrush, fontSize, true);
             return;
@@ -461,6 +480,7 @@ public sealed class DiagramCanvas : Control
         var lineY = headerY + fontSize + 8;
         ctx.DrawLine(pen, new Point(rect.X, lineY), new Point(rect.Right, lineY));
 
+        if (!hasBody) return;
         var y = lineY + 5;
         foreach (var line in elem.Documentation.Split('\n'))
         {
@@ -473,17 +493,7 @@ public sealed class DiagramCanvas : Control
     private static void DrawNote(DrawingContext ctx, Rect r, IBrush fill, IPen pen, IBrush textBrush, string text, double fontSize)
     {
         const double fold = 14;
-        var g = new StreamGeometry();
-        using (var gc = g.Open())
-        {
-            gc.BeginFigure(new Point(r.Left, r.Top), true);
-            gc.LineTo(new Point(r.Right - fold, r.Top));
-            gc.LineTo(new Point(r.Right, r.Top + fold));
-            gc.LineTo(new Point(r.Right, r.Bottom));
-            gc.LineTo(new Point(r.Left, r.Bottom));
-            gc.EndFigure(true);
-        }
-        ctx.DrawGeometry(fill, pen, g);
+        DrawPolygon(ctx, fill, pen, [new(r.Left, r.Top), new(r.Right - fold, r.Top), new(r.Right, r.Top + fold), new(r.Right, r.Bottom), new(r.Left, r.Bottom)]);
         ctx.DrawLine(pen, new Point(r.Right - fold, r.Top), new Point(r.Right - fold, r.Top + fold));
         ctx.DrawLine(pen, new Point(r.Right - fold, r.Top + fold), new Point(r.Right, r.Top + fold));
         DrawSingleLine(ctx, text, r.X + 8, r.Y + 10, r.Width - fold - 10, textBrush, fontSize - 1, false, false, false, false);
@@ -506,6 +516,7 @@ public sealed class DiagramCanvas : Control
             {
                 "uml:Interface" => "«interface»",
                 "uml:Enum" => "«enumeration»",
+                "uml:DataType" => "«datatype»",
                 _ => string.Empty
             };
 
@@ -518,29 +529,28 @@ public sealed class DiagramCanvas : Control
         DrawSingleLine(context, elem.Name, rect.X + 6, y, rect.Width - 12, textBrush, node.Style.FontSize, true, elem.IsAbstract, false, true);
         y += node.Style.FontSize + 8;
 
-        bool isClassifier = elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum";
+        bool isClassifier = elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType";
         if (!isClassifier) return;
 
-        if (node.Style.ShowAttributes && y < rect.Bottom - 10)
+        if (node.Style.ShowAttributes && elem.Attributes.Count > 0 && y < rect.Bottom - 8)
         {
             context.DrawLine(pen, new Point(rect.X, y), new Point(rect.Right, y));
             y += 4;
             foreach (var attr in elem.Attributes)
             {
-                if (y + 15 > rect.Bottom) break;
+                if (y + 14 > rect.Bottom) break;
                 DrawSingleLine(context, attr.FormatSignature(), rect.X + 6, y, rect.Width - 12, textBrush, 11, false, false, attr.IsStatic, false);
                 y += 15;
             }
-            if (elem.Attributes.Count == 0) y += 8;
         }
 
-        if (node.Style.ShowOperations && y < rect.Bottom - 10)
+        if (node.Style.ShowOperations && elem.Operations.Count > 0 && y < rect.Bottom - 8)
         {
             context.DrawLine(pen, new Point(rect.X, y), new Point(rect.Right, y));
             y += 4;
             foreach (var op in elem.Operations)
             {
-                if (y + 15 > rect.Bottom) break;
+                if (y + 14 > rect.Bottom) break;
                 DrawSingleLine(context, op.FormatSignature(), rect.X + 6, y, rect.Width - 12, textBrush, 11, false, op.IsAbstract, op.IsStatic, false);
                 y += 15;
             }
@@ -548,7 +558,7 @@ public sealed class DiagramCanvas : Control
     }
 
     private static bool IsSequenceMessage(string relType) =>
-        relType is "uml:Message" or "uml:AsyncMessage" or "uml:ReturnMessage";
+        relType is "uml:Message" or "uml:AsyncMessage" or "uml:ReturnMessage" or "uml:CreateMessage" or "uml:DestroyMessage" or "uml:SelfMessage";
 
     private List<Point> GetEdgePoints(DiagramEdge edge)
     {
@@ -559,9 +569,23 @@ public sealed class DiagramCanvas : Control
         var rel = Project?.FindRelation(edge.RelationId);
         var relType = rel?.RelationType ?? "uml:Association";
 
+        if (src.Id == dst.Id)
+        {
+            if (IsSequenceMessage(relType))
+            {
+                var y = edge.Waypoints.Count > 0 ? edge.Waypoints[0].Y : src.Y + 110;
+                var x = GetCenter(src).X;
+                return [new(x, y), new(x + 42, y), new(x + 42, y + 26), new(x, y + 26)];
+            }
+
+            var rx = src.X + src.Width;
+            var ty = src.Y + 14;
+            return [new(rx, ty), new(rx + 32, ty), new(rx + 32, ty + 30), new(rx, ty + 30)];
+        }
+
         if (IsSequenceMessage(relType))
         {
-            var minY = Math.Max(src.Y, dst.Y) + 50;
+            var minY = Math.Max(src.Y, dst.Y) + 46;
             var maxY = Math.Min(src.Y + src.Height, dst.Y + dst.Height) - 10;
             var y = edge.Waypoints.Count > 0
                 ? edge.Waypoints[0].Y
@@ -620,10 +644,10 @@ public sealed class DiagramCanvas : Control
         var isSelected = !isExport && SelectedEdge == edge;
 
         bool dashed = edge.Style.IsDashed || relType is
-            "uml:Realization" or "uml:Dependency" or "uml:ReturnMessage";
+            "uml:Realization" or "uml:Dependency" or "uml:ReturnMessage" or "uml:CreateMessage" or "uml:ObjectFlow";
 
-        var stroke = isSelected ? Brushes.DodgerBlue : ParseBrush(edge.Style.StrokeColor, "#FF2F3E4E");
-        var pen = new Pen(stroke, isSelected ? 2.2 : 1.5, dashed ? DashStyle.Dash : null);
+        var stroke = isSelected ? Brushes.DodgerBlue : ParseBrush(edge.Style.StrokeColor, "#FF5C430D");
+        var pen = new Pen(stroke, isSelected ? 2.2 : 1.4, dashed ? DashStyle.Dash : null);
 
         for (int i = 0; i < pts.Count - 1; i++)
             context.DrawLine(pen, pts[i], pts[i + 1]);
@@ -657,18 +681,27 @@ public sealed class DiagramCanvas : Control
             if (nav is NavigabilityKind.TargetToSource or NavigabilityKind.Bidirectional)
                 DrawOpenArrow(context, srcFrom, srcTo, pen);
         }
-        else if (relType == "uml:Message")
+        else if (relType is "uml:Message" or "uml:SelfMessage")
         {
             DrawTriangleHead(context, dstFrom, dstTo, stroke, pen);
+        }
+        else if (relType == "uml:DestroyMessage")
+        {
+            DrawTriangleHead(context, dstFrom, dstTo, stroke, pen);
+            var xPen = new Pen(stroke, 2);
+            context.DrawLine(xPen, dstTo + new Vector(-6, -6), dstTo + new Vector(6, 6));
+            context.DrawLine(xPen, dstTo + new Vector(6, -6), dstTo + new Vector(-6, 6));
         }
         else
         {
             DrawOpenArrow(context, dstFrom, dstTo, pen);
         }
 
-        var centerLabel = !string.IsNullOrWhiteSpace(rel?.Stereotype)
-            ? $"«{rel.Stereotype}» {rel.Name}".Trim()
-            : rel?.Name ?? string.Empty;
+        var centerLabel = relType == "uml:CreateMessage"
+            ? $"«create» {rel?.Name}".Trim()
+            : !string.IsNullOrWhiteSpace(rel?.Stereotype)
+                ? $"«{rel.Stereotype}» {rel.Name}".Trim()
+                : rel?.Name ?? string.Empty;
 
         if (!string.IsNullOrWhiteSpace(centerLabel))
         {
@@ -718,16 +751,13 @@ public sealed class DiagramCanvas : Control
         if (hasMult)
         {
             var ft = MakeText(multiplicity, Brushes.Black, 10.5, false, false);
-            var pos = new Point(basePos.X + nx * 12 - ft.Width / 2, basePos.Y + ny * 12 - ft.Height / 2);
-            ctx.DrawText(ft, pos);
+            ctx.DrawText(ft, new Point(basePos.X + nx * 12 - ft.Width / 2, basePos.Y + ny * 12 - ft.Height / 2));
         }
 
         if (hasRole)
         {
-            var roleText = $"{ModelAttribute.FormatVisibility(vis)} {role}";
-            var ft = MakeText(roleText, Brushes.Black, 10.5, false, false);
-            var pos = new Point(basePos.X - nx * 14 - ft.Width / 2, basePos.Y - ny * 14 - ft.Height / 2);
-            ctx.DrawText(ft, pos);
+            var ft = MakeText($"{ModelAttribute.FormatVisibility(vis)} {role}", Brushes.Black, 10.5, false, false);
+            ctx.DrawText(ft, new Point(basePos.X - nx * 14 - ft.Width / 2, basePos.Y - ny * 14 - ft.Height / 2));
         }
     }
 
@@ -796,14 +826,22 @@ public sealed class DiagramCanvas : Control
 
         var hitNode = HitTestNode(worldPos);
 
-        if (ActiveTool is not null && !ActiveTool.IsRelation && hitNode is null)
+        if (ActiveTool is not null && !ActiveTool.IsRelation && (hitNode is null || IsContainerType(Project.FindElement(hitNode.ElementId)?.ElementType)))
         {
+            var defaultName = ActiveTool.TargetType switch
+            {
+                "uml:CombinedFragment" => "alt",
+                "uml:InteractionUse" => "RefInteraction",
+                "uml:Constraint" => "constraint",
+                _ => ActiveTool.Label.Replace(" ", string.Empty).Replace("/", string.Empty)
+            };
+
             var newElem = new ModelElement
             {
-                Name = ActiveTool.Label.Replace(" ", string.Empty),
+                Name = defaultName,
                 ElementType = ActiveTool.TargetType
             };
-            var (w, h) = GetDefaultNodeSize(ActiveTool.TargetType, Diagram.DiagramType);
+            var (w, h, z) = GetDefaultNodeLayout(ActiveTool.TargetType, Diagram.DiagramType);
             var newNode = new DiagramNode
             {
                 ElementId = newElem.Id,
@@ -811,6 +849,7 @@ public sealed class DiagramCanvas : Control
                 Y = Snap(worldPos.Y),
                 Width = w,
                 Height = h,
+                ZIndex = z,
                 Style = Registry.GetDefaultStyle(newElem.ElementType)
             };
 
@@ -830,6 +869,13 @@ public sealed class DiagramCanvas : Control
 
         if (ActiveTool is not null && ActiveTool.IsRelation && hitNode is not null)
         {
+            if (ActiveTool.TargetType == "uml:SelfMessage")
+            {
+                CreateLink(hitNode, hitNode, ActiveTool, worldPos);
+                ActiveTool = null;
+                return;
+            }
+
             if (_linkSourceNode is null)
             {
                 _linkSourceNode = hitNode;
@@ -839,38 +885,8 @@ public sealed class DiagramCanvas : Control
                 return;
             }
 
-            if (_linkSourceNode != hitNode)
-            {
-                var rel = new ModelRelation
-                {
-                    RelationType = ActiveTool.TargetType,
-                    SourceId = _linkSourceNode.ElementId,
-                    TargetId = hitNode.ElementId,
-                    Navigability = ActiveTool.TargetType == "uml:Association"
-                        ? NavigabilityKind.None
-                        : NavigabilityKind.SourceToTarget
-                };
-
-                var isSeq = IsSequenceMessage(ActiveTool.TargetType);
-                var edge = new DiagramEdge
-                {
-                    RelationId = rel.Id,
-                    SourceNodeId = _linkSourceNode.Id,
-                    TargetNodeId = hitNode.Id,
-                    IsOrthogonal = !isSeq
-                };
-
-                if (isSeq)
-                {
-                    var midX = (GetCenter(_linkSourceNode).X + GetCenter(hitNode).X) / 2;
-                    edge.Waypoints.Add(new DiagramPoint(Snap(midX), Snap(worldPos.Y)));
-                }
-
-                CommandManager.Execute(new AddRelationCommand(Project, rel, Diagram, edge));
-                SelectEdge(edge);
-                StatusChanged?.Invoke($"Linked with {ActiveTool.Label}");
-                ModelMutated?.Invoke();
-            }
+            if (_linkSourceNode != hitNode || ActiveTool.TargetType == "uml:Transition")
+                CreateLink(_linkSourceNode, hitNode, ActiveTool, worldPos);
 
             _linkSourceNode = null;
             ActiveTool = null;
@@ -944,6 +960,39 @@ public sealed class DiagramCanvas : Control
         InvalidateVisual();
     }
 
+    private void CreateLink(DiagramNode src, DiagramNode dst, PaletteItem tool, Point worldPos)
+    {
+        var relType = tool.TargetType == "uml:DirectedAssociation" ? "uml:Association" : tool.TargetType;
+        var nav = tool.TargetType == "uml:Association" ? NavigabilityKind.None : NavigabilityKind.SourceToTarget;
+        var rel = new ModelRelation
+        {
+            RelationType = relType,
+            SourceId = src.ElementId,
+            TargetId = dst.ElementId,
+            Navigability = nav
+        };
+
+        var isSeq = IsSequenceMessage(relType);
+        var edge = new DiagramEdge
+        {
+            RelationId = rel.Id,
+            SourceNodeId = src.Id,
+            TargetNodeId = dst.Id,
+            IsOrthogonal = !isSeq
+        };
+
+        if (isSeq)
+        {
+            var midX = (GetCenter(src).X + GetCenter(dst).X) / 2;
+            edge.Waypoints.Add(new DiagramPoint(Snap(midX), Snap(worldPos.Y)));
+        }
+
+        CommandManager!.Execute(new AddRelationCommand(Project!, rel, Diagram!, edge));
+        SelectEdge(edge);
+        StatusChanged?.Invoke($"Linked with {tool.Label}");
+        ModelMutated?.Invoke();
+    }
+
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -994,7 +1043,7 @@ public sealed class DiagramCanvas : Control
         {
             var dx = worldPos.X - _dragStartWorld.X;
             var dy = worldPos.Y - _dragStartWorld.Y;
-            _resizingNode.Width = Math.Max(20, Snap(_origNodeSize.Width + dx));
+            _resizingNode.Width = Math.Max(14, Snap(_origNodeSize.Width + dx));
             _resizingNode.Height = Math.Max(10, Snap(_origNodeSize.Height + dy));
             InvalidateVisual();
             ViewportChanged?.Invoke();
@@ -1160,18 +1209,32 @@ public sealed class DiagramCanvas : Control
         ViewportChanged?.Invoke();
     }
 
-    private static (double W, double H) GetDefaultNodeSize(string elementType, string diagramType) => elementType switch
+    private static bool IsContainerType(string? elementType) =>
+        elementType is "uml:Partition" or "uml:CombinedFragment" or "uml:CompositeState" or "uml:Package";
+
+    private static (double W, double H, int Z) GetDefaultNodeLayout(string elementType, string diagramType) => elementType switch
     {
-        "uml:InitialState" or "uml:FinalState" or "uml:ActivityInitial" or "uml:ActivityFinal" => (38, 38),
-        "uml:Decision" => (60, 60),
-        "uml:ForkJoin" => (120, 12),
-        "uml:Lifeline" => (140, 340),
-        "uml:Actor" when diagramType == "uml:SequenceDiagram" => (80, 340),
-        "uml:Actor" => (70, 110),
-        "uml:Action" => (150, 56),
-        "uml:State" => (150, 72),
-        "uml:Note" => (150, 70),
-        _ => (180, 100)
+        "uml:InitialState" or "uml:FinalState" or "uml:ActivityInitial" or "uml:ActivityFinal"
+            or "uml:FlowFinal" or "uml:Terminate" or "uml:ShallowHistory" or "uml:DeepHistory"
+            or "uml:EntryPoint" or "uml:ExitPoint" => (34, 34, 2),
+        "uml:Decision" => (54, 54, 1),
+        "uml:ForkJoin" => (120, 12, 1),
+        "uml:TimeEvent" => (38, 46, 1),
+        "uml:SendSignal" or "uml:AcceptEvent" => (140, 48, 1),
+        "uml:ObjectNode" or "uml:DataStore" => (130, 52, 1),
+        "uml:Partition" => (240, 380, -10),
+        "uml:Lifeline" => (130, 340, 0),
+        "uml:ExecutionSpec" => (14, 70, 5),
+        "uml:CombinedFragment" => (320, 160, -5),
+        "uml:InteractionUse" => (220, 80, 2),
+        "uml:Actor" when diagramType == "uml:SequenceDiagram" => (80, 340, 0),
+        "uml:Actor" => (70, 110, 0),
+        "uml:Action" => (140, 52, 1),
+        "uml:State" => (140, 66, 1),
+        "uml:CompositeState" => (260, 170, -5),
+        "uml:Note" or "uml:Constraint" => (150, 64, 3),
+        "uml:Package" => (220, 140, -5),
+        _ => (170, 60, 0)
     };
 
     private Point ScreenToWorld(Point screen) =>
@@ -1224,10 +1287,10 @@ public sealed class DiagramCanvas : Control
         var dx = b.X - a.X;
         var dy = b.Y - a.Y;
         var lenSq = dx * dx + dy * dy;
-        if (lenSq < 0.0001) return double.Hypot(p.X - a.X, p.Y - a.Y);
+        if (lenSq < 0.0001) return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
         var t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
         var proj = new Point(a.X + t * dx, a.Y + t * dy);
-        return double.Hypot(p.X - proj.X, p.Y - proj.Y);
+        return Math.Sqrt((p.X - proj.X) * (p.X - proj.X) + (p.Y - proj.Y) * (p.Y - proj.Y));
     }
 
     private DiagramNode? HitTestNode(Point world)
@@ -1263,15 +1326,14 @@ public sealed class DiagramCanvas : Control
         return new Point(c.X + dx * scale, c.Y + dy * scale);
     }
 
-    private static void DrawDiamond(DrawingContext ctx, Rect r, IBrush fill, IPen pen)
+    private static void DrawPolygon(DrawingContext ctx, IBrush fill, IPen pen, Point[] pts)
     {
         var g = new StreamGeometry();
         using (var gc = g.Open())
         {
-            gc.BeginFigure(new Point(r.Center.X, r.Top), true);
-            gc.LineTo(new Point(r.Right, r.Center.Y));
-            gc.LineTo(new Point(r.Center.X, r.Bottom));
-            gc.LineTo(new Point(r.Left, r.Center.Y));
+            gc.BeginFigure(pts[0], true);
+            for (int i = 1; i < pts.Length; i++)
+                gc.LineTo(pts[i]);
             gc.EndFigure(true);
         }
         ctx.DrawGeometry(fill, pen, g);
@@ -1294,46 +1356,33 @@ public sealed class DiagramCanvas : Control
     {
         var angle = Math.Atan2(to.Y - from.Y, to.X - from.X);
         const double len = 10;
-        var p1 = new Point(to.X - len * Math.Cos(angle - 0.45), to.Y - len * Math.Sin(angle - 0.45));
-        var p2 = new Point(to.X - len * Math.Cos(angle + 0.45), to.Y - len * Math.Sin(angle + 0.45));
-        ctx.DrawLine(pen, to, p1);
-        ctx.DrawLine(pen, to, p2);
+        ctx.DrawLine(pen, to, new Point(to.X - len * Math.Cos(angle - 0.45), to.Y - len * Math.Sin(angle - 0.45)));
+        ctx.DrawLine(pen, to, new Point(to.X - len * Math.Cos(angle + 0.45), to.Y - len * Math.Sin(angle + 0.45)));
     }
 
     private static void DrawTriangleHead(DrawingContext ctx, Point from, Point to, IBrush fill, IPen pen)
     {
         var angle = Math.Atan2(to.Y - from.Y, to.X - from.X);
         const double len = 13;
-        var p1 = new Point(to.X - len * Math.Cos(angle - 0.42), to.Y - len * Math.Sin(angle - 0.42));
-        var p2 = new Point(to.X - len * Math.Cos(angle + 0.42), to.Y - len * Math.Sin(angle + 0.42));
-        var g = new StreamGeometry();
-        using (var gc = g.Open())
-        {
-            gc.BeginFigure(to, true);
-            gc.LineTo(p1);
-            gc.LineTo(p2);
-            gc.EndFigure(true);
-        }
-        ctx.DrawGeometry(fill, pen, g);
+        DrawPolygon(ctx, fill, pen,
+        [
+            to,
+            new(to.X - len * Math.Cos(angle - 0.42), to.Y - len * Math.Sin(angle - 0.42)),
+            new(to.X - len * Math.Cos(angle + 0.42), to.Y - len * Math.Sin(angle + 0.42))
+        ]);
     }
 
     private static void DrawDiamondHead(DrawingContext ctx, Point from, Point to, IBrush fill, IPen pen)
     {
         var angle = Math.Atan2(to.Y - from.Y, to.X - from.X);
         const double len = 10;
-        var p1 = new Point(to.X - len * Math.Cos(angle - 0.45), to.Y - len * Math.Sin(angle - 0.45));
-        var p2 = new Point(to.X - len * 1.8 * Math.Cos(angle), to.Y - len * 1.8 * Math.Sin(angle));
-        var p3 = new Point(to.X - len * Math.Cos(angle + 0.45), to.Y - len * Math.Sin(angle + 0.45));
-        var g = new StreamGeometry();
-        using (var gc = g.Open())
-        {
-            gc.BeginFigure(to, true);
-            gc.LineTo(p1);
-            gc.LineTo(p2);
-            gc.LineTo(p3);
-            gc.EndFigure(true);
-        }
-        ctx.DrawGeometry(fill, pen, g);
+        DrawPolygon(ctx, fill, pen,
+        [
+            to,
+            new(to.X - len * Math.Cos(angle - 0.45), to.Y - len * Math.Sin(angle - 0.45)),
+            new(to.X - len * 1.8 * Math.Cos(angle), to.Y - len * 1.8 * Math.Sin(angle)),
+            new(to.X - len * Math.Cos(angle + 0.45), to.Y - len * Math.Sin(angle + 0.45))
+        ]);
     }
 
     private static FormattedText MakeText(string text, IBrush brush, double size, bool bold, bool italic) =>

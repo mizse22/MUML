@@ -3,18 +3,16 @@
         xmlns:controls="clr-namespace:ModelioClone.Desktop.Controls"
         xmlns:local="clr-namespace:ModelioClone.Desktop"
         x:Class="ModelioClone.Desktop.MainWindow"
-        Title="ModelioClone 6.2 - Cross-Platform Modeler"
+        Title="ModelioClone"
         Width="1440" Height="900">
 
 	<Grid>
 		<DockPanel>
-			<Menu DockPanel.Dock="Top" Background="#F1F5F9">
+			<Menu DockPanel.Dock="Top" Background="#F4F5F7" BorderBrush="#D4D4D8" BorderThickness="0,0,0,1">
 				<MenuItem Header="_File">
 					<MenuItem Header="New Project..." Click="OnNewProjectClick" />
-					<MenuItem Header="New Demo Project" Click="OnNewDemoClick" />
-					<MenuItem Header="Open Project (.mproj / .json)..." Click="OnOpenProjectClick" />
+					<MenuItem Header="Open Project..." Click="OnOpenProjectClick" />
 					<MenuItem Header="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
-					<MenuItem Header="Save Project As..." Click="OnSaveProjectAsClick" />
 					<Separator />
 					<MenuItem Header="Export Diagram as PNG..." Click="OnExportPngClick" />
 				</MenuItem>
@@ -32,42 +30,30 @@
 
 				<MenuItem Header="_View">
 					<MenuItem x:Name="ViewMinimapMenuItem" Header="Outline / Minimap" Click="OnToggleMinimapViewClick" />
-					<MenuItem x:Name="ViewQueryMenuItem" Header="Visual Query (6.2)" Click="OnToggleQueryViewClick" />
+					<MenuItem x:Name="ViewQueryMenuItem" Header="Visual Query" Click="OnToggleQueryViewClick" />
 					<MenuItem x:Name="ViewPythonMenuItem" Header="Python Console" Click="OnTogglePythonViewClick" />
-					<MenuItem x:Name="ViewModulesMenuItem" Header="Modules Panel" Click="OnToggleModulesViewClick" />
 					<Separator />
 					<MenuItem Header="Fit to Window" Click="OnFitToWindowClick" />
 					<MenuItem Header="Reset Zoom &amp; Pan" Click="OnResetViewClick" />
 				</MenuItem>
 
 				<MenuItem Header="_Diagram">
-					<MenuItem Header="Layout">
-						<MenuItem Header="Hierarchical Tree" Click="OnLayoutTreeClick" />
-						<MenuItem Header="Remove Overlaps" Click="OnLayoutOverlapClick" />
-					</MenuItem>
-					<MenuItem Header="Align">
-						<MenuItem Header="Align Left" Click="OnAlignLeftClick" />
-						<MenuItem Header="Align Center" Click="OnAlignCenterClick" />
-						<MenuItem Header="Align Right" Click="OnAlignRightClick" />
-						<MenuItem Header="Align Top" Click="OnAlignTopClick" />
-						<Separator />
-						<MenuItem Header="Distribute Horizontally" Click="OnDistributeHClick" />
-						<MenuItem Header="Distribute Vertically" Click="OnDistributeVClick" />
-					</MenuItem>
+					<MenuItem Header="Hierarchical Tree Layout" Click="OnLayoutTreeClick" />
+					<MenuItem Header="Remove Overlaps" Click="OnLayoutOverlapClick" />
 				</MenuItem>
 			</Menu>
 
-			<Border DockPanel.Dock="Top" Background="#E2E8F0" Padding="8,4" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
+			<Border DockPanel.Dock="Top" Background="#ECEEF2" Padding="8,4" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
 				<StackPanel Orientation="Horizontal" Spacing="5">
 					<Button Classes="tool" Content="Save" ToolTip.Tip="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
 					<Button x:Name="UndoBtn" Classes="tool" Content="↶" ToolTip.Tip="Undo (Ctrl+Z)" Click="OnUndoClick" />
 					<Button x:Name="RedoBtn" Classes="tool" Content="↷" ToolTip.Tip="Redo (Ctrl+Y)" Click="OnRedoClick" />
 
-					<Border Width="1" Background="#94A3B8" Margin="4,2" />
+					<Border Width="1" Background="#B8C0CC" Margin="4,2" />
 
 					<Button x:Name="NewDiagramBtn" Classes="tool" Content="+ New Diagram ▾" ToolTip.Tip="Create New Diagram" />
 
-					<Border Width="1" Background="#94A3B8" Margin="4,2" />
+					<Border Width="1" Background="#B8C0CC" Margin="4,2" />
 
 					<Button Classes="tool" Content="Layout ▾" ToolTip.Tip="Automatic Diagram Layout">
 						<Button.Flyout>
@@ -77,45 +63,32 @@
 							</MenuFlyout>
 						</Button.Flyout>
 					</Button>
-
-					<Button Classes="tool" Content="Fit" ToolTip.Tip="Fit Diagram to Window" Click="OnFitToWindowClick" />
-					<ToggleButton x:Name="SnapToggleBtn" Classes="tool" Content="Snap" IsChecked="True"
-								  ToolTip.Tip="Toggle Grid Snap" IsCheckedChanged="OnSnapToggleChanged" />
-
-					<Border Width="1" Background="#94A3B8" Margin="4,2" />
-
-					<Button Classes="tool" Content="⫷" ToolTip.Tip="Align Left" Click="OnAlignLeftClick" />
-					<Button Classes="tool" Content="⫼" ToolTip.Tip="Align Horizontal Center" Click="OnAlignCenterClick" />
-					<Button Classes="tool" Content="⫸" ToolTip.Tip="Align Right" Click="OnAlignRightClick" />
-					<Button Classes="tool" Content="⫯" ToolTip.Tip="Align Top" Click="OnAlignTopClick" />
-					<Button Classes="tool" Content="⇔" ToolTip.Tip="Distribute Horizontally" Click="OnDistributeHClick" />
-					<Button Classes="tool" Content="⇕" ToolTip.Tip="Distribute Vertically" Click="OnDistributeVClick" />
 				</StackPanel>
 			</Border>
 
-			<Border DockPanel.Dock="Bottom" Background="#0F172A" Padding="10,4">
+			<Border DockPanel.Dock="Bottom" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Padding="10,3">
 				<DockPanel>
-					<TextBlock x:Name="ProjectSummaryText" DockPanel.Dock="Right" Foreground="#94A3B8"
+					<TextBlock x:Name="ProjectSummaryText" DockPanel.Dock="Right" Foreground="#475569" FontSize="11.5"
 							   VerticalAlignment="Center" Margin="16,0,0,0" />
-					<TextBlock x:Name="StatusText" Foreground="#E2E8F0" Text="Ready"
+					<TextBlock x:Name="StatusText" Foreground="#1E293B" Text="Ready" FontSize="11.5"
 							   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
 				</DockPanel>
 			</Border>
 
-			<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,200">
-				<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="260,4,*,4,310">
+			<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,180">
+				<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="245,4,*,4,300">
 
-					<Grid x:Name="LeftSplitGrid" Grid.Column="0" RowDefinitions="*,4,165" Background="#F8FAFC">
-						<TabControl x:Name="LeftPane" Grid.Row="0" Background="#F8FAFC">
-							<TabItem Header="Model">
+					<Grid x:Name="LeftSplitGrid" Grid.Column="0" RowDefinitions="*,4,160" Background="#FFFFFF">
+						<TabControl x:Name="LeftPane" Grid.Row="0" Background="#FFFFFF">
+							<TabItem x:Name="ModelTab" Header="Model">
 								<DockPanel Margin="4">
-									<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
-										<TextBox x:Name="TreeSearchBox" PlaceholderText="Search model..." FontSize="12"
+									<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,5">
+										<TextBox x:Name="TreeSearchBox" PlaceholderText="Search..." FontSize="12"
 												 TextChanged="OnTreeSearchTextChanged" />
-										<ComboBox x:Name="TreeTypeFilterBox" HorizontalAlignment="Stretch" FontSize="12"
+										<ComboBox x:Name="TreeTypeFilterBox" HorizontalAlignment="Stretch" FontSize="11.5"
 												  SelectionChanged="OnTreeTypeFilterChanged" />
 									</StackPanel>
-									<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged">
+									<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged" Background="#FFFFFF">
 										<TreeView.ContextMenu>
 											<ContextMenu>
 												<MenuItem Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
@@ -129,8 +102,8 @@
 										<TreeView.ItemTemplate>
 											<TreeDataTemplate DataType="local:ModelTreeNode" ItemsSource="{Binding Children}">
 												<StackPanel Orientation="Horizontal" Spacing="6">
-													<TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
-													<TextBlock Text="{Binding ElementType}" Foreground="#64748B" FontSize="11" />
+													<controls:ModelioIcon IconKey="{Binding IconKey}" Width="15" Height="15" VerticalAlignment="Center" />
+													<TextBlock Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" />
 												</StackPanel>
 											</TreeDataTemplate>
 										</TreeView.ItemTemplate>
@@ -141,46 +114,72 @@
 							<TabItem Header="Diagrams">
 								<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected" />
 							</TabItem>
-
-							<TabItem x:Name="ModulesTab" Header="Modules" IsVisible="False">
-								<StackPanel x:Name="ModulesPanel" Margin="8" Spacing="8" />
-							</TabItem>
 						</TabControl>
 
-						<GridSplitter x:Name="MinimapSplitter" Grid.Row="1" Height="4" Background="#CBD5E1" ResizeDirection="Rows" />
+						<GridSplitter x:Name="MinimapSplitter" Grid.Row="1" Height="4" Background="#D4D4D8" ResizeDirection="Rows" />
 
 						<Border x:Name="MinimapContainer" Grid.Row="2" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Background="#F8FAFC">
 							<DockPanel>
-								<Border DockPanel.Dock="Top" Background="#E2E8F0" Padding="8,3">
-									<TextBlock Text="Outline / Minimap" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
+								<Border DockPanel.Dock="Top" Background="#ECEEF2" Padding="8,3" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
+									<TextBlock Text="Outline" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
 								</Border>
 								<controls:DiagramMinimap x:Name="MinimapControl" />
 							</DockPanel>
 						</Border>
 					</Grid>
 
-					<GridSplitter Grid.Column="1" Width="4" Background="#CBD5E1" ResizeDirection="Columns" />
+					<GridSplitter Grid.Column="1" Width="4" Background="#D4D4D8" ResizeDirection="Columns" />
 
-					<Grid Grid.Column="2" ColumnDefinitions="155,*">
-						<Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0">
-							<DockPanel Margin="6">
-								<TextBlock DockPanel.Dock="Top" Text="Palette" FontWeight="Bold" FontSize="12" Margin="0,0,0,6" />
-								<Button DockPanel.Dock="Top" Classes="tool" Content="Select / Move (Esc)"
-										Click="OnSelectToolClick" Margin="0,0,0,6" HorizontalAlignment="Stretch" />
-								<ScrollViewer>
-									<StackPanel x:Name="PalettePanel" Spacing="4" />
-								</ScrollViewer>
-							</DockPanel>
+					<DockPanel Grid.Column="2" Background="#FFFFFF">
+						<Border DockPanel.Dock="Top" Background="#ECEEF2" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="4,3,4,0">
+							<ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+								<StackPanel x:Name="DiagramTabsPanel" Orientation="Horizontal" Spacing="2" />
+							</ScrollViewer>
 						</Border>
 
-						<DockPanel Grid.Column="1">
-							<Border DockPanel.Dock="Top" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="4,3">
-								<ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-									<StackPanel x:Name="DiagramTabsPanel" Orientation="Horizontal" Spacing="4" />
-								</ScrollViewer>
+						<Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="6,3">
+							<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+								<Button Classes="tool" Padding="5,3" ToolTip.Tip="Zoom In" Click="OnZoomInClick">
+									<controls:ModelioIcon IconKey="tool:ZoomIn" Width="16" Height="16" />
+								</Button>
+								<Button Classes="tool" Padding="5,3" ToolTip.Tip="Zoom Out" Click="OnZoomOutClick">
+									<controls:ModelioIcon IconKey="tool:ZoomOut" Width="16" Height="16" />
+								</Button>
+								<Button Classes="tool" Padding="5,3" ToolTip.Tip="Fit to Window" Click="OnFitToWindowClick">
+									<controls:ModelioIcon IconKey="tool:Fit" Width="16" Height="16" />
+								</Button>
+								<Border Width="1" Background="#CBD5E1" Margin="3,2" />
+								<ToggleButton x:Name="GridToggleBtn" Classes="tool" Padding="5,3" IsChecked="True"
+											  ToolTip.Tip="Toggle Grid" IsCheckedChanged="OnGridToggleChanged">
+									<controls:ModelioIcon IconKey="tool:Grid" Width="16" Height="16" />
+								</ToggleButton>
+								<ToggleButton x:Name="SnapToggleBtn" Classes="tool" Content="Snap" IsChecked="True"
+											  ToolTip.Tip="Snap to Grid" IsCheckedChanged="OnSnapToggleChanged" />
+								<Border Width="1" Background="#CBD5E1" Margin="3,2" />
+								<Button Classes="tool" Padding="5,3" ToolTip.Tip="Export Diagram as PNG" Click="OnExportPngClick">
+									<controls:ModelioIcon IconKey="tool:Png" Width="16" Height="16" />
+								</Button>
+							</StackPanel>
+						</Border>
+
+						<Grid ColumnDefinitions="148,*">
+							<Border Grid.Column="0" Background="#F4F5F7" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0">
+								<DockPanel>
+									<Border DockPanel.Dock="Top" Background="#ECEEF2" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="4">
+										<StackPanel Orientation="Horizontal" Spacing="4">
+											<Button x:Name="SelectToolBtn" Padding="6,4" ToolTip.Tip="Select / Move (Esc)"
+													Click="OnSelectToolClick">
+												<controls:ModelioIcon IconKey="tool:Select" Width="16" Height="16" />
+											</Button>
+										</StackPanel>
+									</Border>
+									<ScrollViewer>
+										<StackPanel x:Name="PalettePanel" Spacing="2" Margin="2" />
+									</ScrollViewer>
+								</DockPanel>
 							</Border>
 
-							<Border Background="#FFFFFF">
+							<Border Grid.Column="1" Background="#FFFFFF">
 								<controls:DiagramCanvas x:Name="CanvasControl">
 									<controls:DiagramCanvas.ContextMenu>
 										<ContextMenu>
@@ -198,10 +197,10 @@
 									</controls:DiagramCanvas.ContextMenu>
 								</controls:DiagramCanvas>
 							</Border>
-						</DockPanel>
-					</Grid>
+						</Grid>
+					</DockPanel>
 
-					<GridSplitter Grid.Column="3" Width="4" Background="#CBD5E1" ResizeDirection="Columns" />
+					<GridSplitter Grid.Column="3" Width="4" Background="#D4D4D8" ResizeDirection="Columns" />
 
 					<TabControl x:Name="RightPane" Grid.Column="4" Background="#F8FAFC">
 						<TabItem Header="Properties">
@@ -214,7 +213,7 @@
 											<Button Grid.Column="1" Classes="tool" Content="Apply" Click="OnApplyNameClick" Margin="4,0,0,0" />
 										</Grid>
 
-										<TextBlock Text="Element Type (Convert)" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
+										<TextBlock Text="Element Type" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
 										<Grid ColumnDefinitions="*,Auto">
 											<ComboBox x:Name="PropTypeBox" HorizontalAlignment="Stretch" FontSize="12" />
 											<Button Grid.Column="1" Classes="tool" Content="Convert" Click="OnConvertTypeClick" Margin="4,0,0,0" />
@@ -223,15 +222,15 @@
 										<TextBlock Text="Stereotype" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
 										<TextBox x:Name="PropStereoBox" FontSize="12" PlaceholderText="e.g. entity, service" />
 										<CheckBox x:Name="PropAbstractCheck" Content="Is Abstract" FontSize="12" />
-										<TextBlock Text="Documentation" FontWeight="SemiBold" FontSize="12" />
-										<TextBox x:Name="PropDocBox" AcceptsReturn="True" Height="48" TextWrapping="Wrap" FontSize="12" />
+										<TextBlock Text="Documentation / Guard" FontWeight="SemiBold" FontSize="12" />
+										<TextBox x:Name="PropDocBox" AcceptsReturn="True" Height="46" TextWrapping="Wrap" FontSize="12" />
 										<Button Classes="tool" Content="Save Metadata" Click="OnSaveMetadataClick" />
 
 										<Separator Margin="0,6" />
 
 										<TextBlock Text="Attributes" FontWeight="Bold" FontSize="12" />
-										<ListBox x:Name="AttributesList" Height="82" FontSize="11" SelectionChanged="OnAttributeSelected" />
-										<Grid ColumnDefinitions="56,*,*" Margin="0,2,0,0">
+										<ListBox x:Name="AttributesList" Height="78" FontSize="11" SelectionChanged="OnAttributeSelected" />
+										<Grid ColumnDefinitions="54,*,*" Margin="0,2,0,0">
 											<ComboBox x:Name="AttrVisBox" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="AttrNameBox" Grid.Column="1" PlaceholderText="name" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="AttrTypeBox" Grid.Column="2" PlaceholderText="type" FontSize="11" />
@@ -249,8 +248,8 @@
 										<Separator Margin="0,6" />
 
 										<TextBlock Text="Operations" FontWeight="Bold" FontSize="12" />
-										<ListBox x:Name="OperationsList" Height="82" FontSize="11" SelectionChanged="OnOperationSelected" />
-										<Grid ColumnDefinitions="56,*,*" Margin="0,2,0,0">
+										<ListBox x:Name="OperationsList" Height="78" FontSize="11" SelectionChanged="OnOperationSelected" />
+										<Grid ColumnDefinitions="54,*,*" Margin="0,2,0,0">
 											<ComboBox x:Name="OpVisBox" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="OpNameBox" Grid.Column="1" PlaceholderText="name" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="OpRetBox" Grid.Column="2" PlaceholderText="return" FontSize="11" />
@@ -278,16 +277,16 @@
 
 										<Separator Margin="0,4" />
 										<TextBlock Text="Source End" FontWeight="Bold" FontSize="12" />
-										<Grid ColumnDefinitions="56,*,70">
+										<Grid ColumnDefinitions="54,*,68">
 											<ComboBox x:Name="RelSrcVisBox" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="RelSrcRoleBox" Grid.Column="1" PlaceholderText="role" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="RelSrcMultBox" Grid.Column="2" PlaceholderText="1" FontSize="11" />
 										</Grid>
 
 										<TextBlock Text="Target End" FontWeight="Bold" FontSize="12" Margin="0,4,0,0" />
-										<Grid ColumnDefinitions="56,*,70">
+										<Grid ColumnDefinitions="54,*,68">
 											<ComboBox x:Name="RelDstVisBox" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="RelDstRoleBox" Grid.Column="1" PlaceholderText="role (e.g. items)" FontSize="11" Margin="0,0,3,0" />
+											<TextBox x:Name="RelDstRoleBox" Grid.Column="1" PlaceholderText="role" FontSize="11" Margin="0,0,3,0" />
 											<TextBox x:Name="RelDstMultBox" Grid.Column="2" PlaceholderText="1..*" FontSize="11" />
 										</Grid>
 
@@ -303,22 +302,32 @@
 						</TabItem>
 
 						<TabItem Header="Symbol">
-							<StackPanel Margin="8" Spacing="8">
-								<TextBlock Text="Fill Color (Hex)" FontWeight="SemiBold" />
-								<TextBox x:Name="SymFillBox" PlaceholderText="#FFFFF6D6" />
-								<TextBlock Text="Stroke Color (Hex)" FontWeight="SemiBold" />
-								<TextBox x:Name="SymStrokeBox" PlaceholderText="#FF3A4F6A" />
-								<TextBlock Text="Font Size" FontWeight="SemiBold" />
-								<TextBox x:Name="SymFontSizeBox" PlaceholderText="12" />
-								<CheckBox x:Name="SymShowAttrCheck" Content="Show Attributes" />
-								<CheckBox x:Name="SymShowOpsCheck" Content="Show Operations" />
-								<Button Classes="tool" Content="Apply Symbol Style" Click="OnApplySymbolClick" />
-							</StackPanel>
+							<ScrollViewer Margin="8">
+								<StackPanel Spacing="8">
+									<TextBlock x:Name="SymbolEmptyHint" Text="Select an element on the diagram to edit its style."
+											   FontSize="12" Foreground="#64748B" TextWrapping="Wrap" />
+									<StackPanel x:Name="SymbolEditorPanel" Spacing="8" IsEnabled="False">
+										<TextBlock Text="Fill Color" FontWeight="SemiBold" FontSize="12" />
+										<WrapPanel x:Name="FillSwatchesPanel" />
+										<TextBox x:Name="SymFillBox" PlaceholderText="#FFFFFCE8" FontSize="11.5" />
+
+										<TextBlock Text="Border Color" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
+										<WrapPanel x:Name="StrokeSwatchesPanel" />
+										<TextBox x:Name="SymStrokeBox" PlaceholderText="#FF9C7A2C" FontSize="11.5" />
+
+										<TextBlock Text="Font Size" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
+										<TextBox x:Name="SymFontSizeBox" PlaceholderText="12" FontSize="12" />
+										<CheckBox x:Name="SymShowAttrCheck" Content="Show Attributes" FontSize="12" />
+										<CheckBox x:Name="SymShowOpsCheck" Content="Show Operations" FontSize="12" />
+										<Button Classes="tool" Content="Apply Symbol Style" Click="OnApplySymbolClick" />
+									</StackPanel>
+								</StackPanel>
+							</ScrollViewer>
 						</TabItem>
 					</TabControl>
 				</Grid>
 
-				<GridSplitter Grid.Row="1" Height="4" Background="#CBD5E1" ResizeDirection="Rows" />
+				<GridSplitter Grid.Row="1" Height="4" Background="#D4D4D8" ResizeDirection="Rows" />
 
 				<TabControl x:Name="BottomPane" Grid.Row="2" Background="#F8FAFC">
 					<TabItem x:Name="AuditTab" Header="Audit">
@@ -329,7 +338,7 @@
 						</DockPanel>
 					</TabItem>
 
-					<TabItem x:Name="QueryTab" Header="Visual Query (6.2)" IsVisible="False">
+					<TabItem x:Name="QueryTab" Header="Visual Query" IsVisible="False">
 						<DockPanel Margin="6">
 							<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,6">
 								<TextBox x:Name="QueryTypeBox" Width="150" PlaceholderText="Type (e.g. uml:Class)" />
