@@ -2,7 +2,6 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using ModelioClone.Core.Commands;
@@ -48,10 +47,7 @@ public sealed class DiagramCanvas : Control
     private List<DiagramPoint>? _origWaypoints;
     private Point _dragStartWorld;
     private Point _lastPanScreen;
-    private Point _rightPressScreen;
     private bool _isPanning;
-    private bool _rightDragged;
-    private bool _suppressContextMenu;
     private bool _isMarqueeSelecting;
     private Point _marqueeStartWorld;
     private Point _hoverWorld;
@@ -93,15 +89,6 @@ public sealed class DiagramCanvas : Control
     {
         ClipToBounds = true;
         Focusable = true;
-
-        AddHandler(ContextRequestedEvent, (_, e) =>
-        {
-            if (_suppressContextMenu)
-            {
-                _suppressContextMenu = false;
-                e.Handled = true;
-            }
-        }, RoutingStrategies.Tunnel);
     }
 
     public void ClearSelection(bool raiseEvent = true)
@@ -994,38 +981,13 @@ public sealed class DiagramCanvas : Control
         var worldPos = ScreenToWorld(screenPos);
         var mods = e.KeyModifiers;
 
-        if (props.IsMiddleButtonPressed || (props.IsLeftButtonPressed && mods.HasFlag(KeyModifiers.Alt)))
+        if (props.IsRightButtonPressed || props.IsMiddleButtonPressed ||
+            (props.IsLeftButtonPressed && mods.HasFlag(KeyModifiers.Alt)))
         {
             _isPanning = true;
             _lastPanScreen = screenPos;
-            _rightDragged = false;
             Cursor = PanCursor;
             e.Pointer.Capture(this);
-            return;
-        }
-
-        if (props.IsRightButtonPressed)
-        {
-            _isPanning = true;
-            _lastPanScreen = screenPos;
-            _rightPressScreen = screenPos;
-            _rightDragged = false;
-            _suppressContextMenu = false;
-            e.Pointer.Capture(this);
-
-            var rightHit = HitTestNode(worldPos);
-            if (rightHit is not null)
-            {
-                if (!_selectedNodes.Contains(rightHit))
-                    SetSelection([rightHit]);
-                return;
-            }
-
-            var rightEdge = HitTestEdge(worldPos, out _);
-            if (rightEdge is not null)
-                SelectEdge(rightEdge);
-            else
-                ClearSelection();
             return;
         }
 
@@ -1355,14 +1317,6 @@ public sealed class DiagramCanvas : Control
 
         if (_isPanning)
         {
-            if (!_rightDragged &&
-                (Math.Abs(screenPos.X - _rightPressScreen.X) > 3 ||
-                 Math.Abs(screenPos.Y - _rightPressScreen.Y) > 3))
-            {
-                _rightDragged = true;
-                Cursor = PanCursor;
-            }
-
             Diagram.PanX += screenPos.X - _lastPanScreen.X;
             Diagram.PanY += screenPos.Y - _lastPanScreen.Y;
             _lastPanScreen = screenPos;
@@ -1491,9 +1445,6 @@ public sealed class DiagramCanvas : Control
         if (_isPanning)
         {
             _isPanning = false;
-            if (_rightDragged)
-                _suppressContextMenu = true;
-            _rightDragged = false;
             Cursor = DefaultCursor;
             e.Pointer.Capture(null);
             ViewportChanged?.Invoke();
@@ -1626,7 +1577,6 @@ public sealed class DiagramCanvas : Control
         }
 
         _isPanning = false;
-        _rightDragged = false;
         _isMarqueeSelecting = false;
         Cursor = DefaultCursor;
         InvalidateVisual();

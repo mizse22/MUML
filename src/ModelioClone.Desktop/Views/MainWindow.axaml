@@ -191,27 +191,7 @@
 
 							<Border Grid.Column="1" Background="#FFFFFF">
 								<Grid>
-									<controls:DiagramCanvas x:Name="CanvasControl">
-										<controls:DiagramCanvas.ContextMenu>
-											<ContextMenu Opening="OnCanvasContextMenuOpening">
-												<MenuItem x:Name="CanvasPropertiesItem" Header="Properties..." Click="OnCanvasPropertiesClick" />
-												<MenuItem Header="Rename (F2)" Click="OnCanvasRenameClick" />
-												<MenuItem x:Name="CanvasAddLaneItem" Header="Add Partition Lane" Click="OnAddPartitionLaneClick" IsVisible="False" />
-												<MenuItem x:Name="CanvasRemoveLaneItem" Header="Remove Last Lane" Click="OnRemovePartitionLaneClick" IsVisible="False" />
-												<Separator x:Name="CanvasPartitionSep" IsVisible="False" />
-												<MenuItem Header="Copy (Ctrl+C)" Click="OnCopyClick" />
-												<MenuItem Header="Paste (Ctrl+V)" Click="OnPasteClick" />
-												<Separator />
-												<MenuItem Header="Remove from Diagram / Mask (Del)" Click="OnMaskSelectedClick" />
-												<MenuItem Header="Delete from Model (Shift+Del)" Click="OnDeleteSelectedClick" />
-												<Separator />
-												<MenuItem Header="Toggle Orthogonal Link" Click="OnToggleOrthogonalClick" />
-												<MenuItem Header="Clear Link Bendpoints" Click="OnClearBendpointsClick" />
-												<Separator />
-												<MenuItem Header="Fit to Window" Click="OnFitToWindowClick" />
-											</ContextMenu>
-										</controls:DiagramCanvas.ContextMenu>
-									</controls:DiagramCanvas>
+									<controls:DiagramCanvas x:Name="CanvasControl" />
 
 									<Canvas x:Name="InlineRenameLayer" IsVisible="False" Background="Transparent"
 											PointerPressed="OnInlineRenameBackdropPressed">

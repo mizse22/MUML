@@ -244,16 +244,6 @@ public partial class MainWindow : Window
             BeginInlineRename(_selectedNode);
     }
 
-    private void OnCanvasContextMenuOpening(object? sender, CancelEventArgs e)
-    {
-        var elem = _selectedNode is not null ? _project.FindElement(_selectedNode.ElementId) : null;
-        var isPartition = elem?.ElementType is "uml:Partition" or "uml:HorizontalPartition";
-        CanvasPropertiesItem.IsVisible = _selectedNode is not null;
-        CanvasAddLaneItem.IsVisible = isPartition;
-        CanvasRemoveLaneItem.IsVisible = isPartition && elem!.Children.Count > 1;
-        CanvasPartitionSep.IsVisible = isPartition;
-    }
-
     private void OnAddPartitionLaneClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedNode is null) return;
