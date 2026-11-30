@@ -245,6 +245,12 @@ public sealed class ModelioIcon : Control
                 ctx.DrawLine(p, new Point(w / 2, 2), new Point(w / 2, h - 2));
                 break;
 
+            case "uml:HorizontalPartition":
+                ctx.DrawRectangle(GoldFill, p, new Rect(2, 2, w - 4, h - 4));
+                ctx.DrawLine(p, new Point(6, 2), new Point(6, h - 2));
+                ctx.DrawLine(p, new Point(2, h / 2), new Point(w - 2, h / 2));
+                break;
+
             case "uml:Lifeline":
                 ctx.DrawRectangle(GoldFill, p, new Rect(3, 2, w - 6, 5));
                 ctx.DrawLine(pDash, new Point(w / 2, 7), new Point(w / 2, h - 2));

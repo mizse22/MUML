@@ -15,7 +15,8 @@ public sealed class UmlModule : IModelingModule
         "uml:Note", "uml:Constraint",
         "uml:Lifeline", "uml:Actor", "uml:ExecutionSpec", "uml:CombinedFragment", "uml:InteractionUse",
         "uml:ActivityInitial", "uml:Action", "uml:Decision", "uml:ForkJoin", "uml:ActivityFinal", "uml:FlowFinal",
-        "uml:SendSignal", "uml:AcceptEvent", "uml:TimeEvent", "uml:ObjectNode", "uml:DataStore", "uml:Partition",
+        "uml:SendSignal", "uml:AcceptEvent", "uml:TimeEvent", "uml:ObjectNode", "uml:DataStore",
+        "uml:Partition", "uml:HorizontalPartition",
         "uml:InitialState", "uml:State", "uml:CompositeState", "uml:FinalState", "uml:Terminate",
         "uml:ShallowHistory", "uml:DeepHistory", "uml:EntryPoint", "uml:ExitPoint"
     ];
@@ -68,7 +69,8 @@ public sealed class UmlModule : IModelingModule
                 new PaletteItem("ds", "Data Store", "Data nodes", "uml:DataStore", false, "DS"),
                 new PaletteItem("cflow", "Control Flow", "Flows", "uml:ControlFlow", true, "→"),
                 new PaletteItem("oflow", "Object Flow", "Flows", "uml:ObjectFlow", true, "⇢"),
-                new PaletteItem("part", "Partition (Swimlane)", "Partitions", "uml:Partition", false, "▦"),
+                new PaletteItem("vpart", "Vertical Partition", "Partitions", "uml:Partition", false, "▦"),
+                new PaletteItem("hpart", "Horizontal Partition", "Partitions", "uml:HorizontalPartition", false, "▤"),
                 new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
                 new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ]),
@@ -96,18 +98,18 @@ public sealed class UmlModule : IModelingModule
             "State Machine diagram",
             "uml",
             [
-                new PaletteItem("state", "State", "State Model", "uml:State", false, "S"),
-                new PaletteItem("cstate", "Composite State", "State Model", "uml:CompositeState", false, "回"),
-                new PaletteItem("trans", "Transition", "State Model", "uml:Transition", true, "→"),
-                new PaletteItem("init", "Initial State", "State Model", "uml:InitialState", false, "●"),
-                new PaletteItem("final", "Final State", "State Model", "uml:FinalState", false, "◉"),
-                new PaletteItem("term", "Terminate", "State Model", "uml:Terminate", false, "✕"),
-                new PaletteItem("dec", "Choice", "State Model", "uml:Decision", false, "◇"),
-                new PaletteItem("fork", "Fork / Join", "State Model", "uml:ForkJoin", false, "▬"),
-                new PaletteItem("shist", "Shallow History", "State Model", "uml:ShallowHistory", false, "H"),
-                new PaletteItem("dhist", "Deep History", "State Model", "uml:DeepHistory", false, "H*"),
-                new PaletteItem("entry", "Entry Point", "State Model", "uml:EntryPoint", false, "○"),
-                new PaletteItem("exit", "Exit Point", "State Model", "uml:ExitPoint", false, "⊗"),
+                new PaletteItem("state", "State", "State model", "uml:State", false, "S"),
+                new PaletteItem("cstate", "Composite State", "State model", "uml:CompositeState", false, "回"),
+                new PaletteItem("trans", "Transition", "State model", "uml:Transition", true, "→"),
+                new PaletteItem("init", "Initial State", "State model", "uml:InitialState", false, "●"),
+                new PaletteItem("final", "Final State", "State model", "uml:FinalState", false, "◉"),
+                new PaletteItem("term", "Terminate", "State model", "uml:Terminate", false, "✕"),
+                new PaletteItem("dec", "Choice", "State model", "uml:Decision", false, "◇"),
+                new PaletteItem("fork", "Fork / Join", "State model", "uml:ForkJoin", false, "▬"),
+                new PaletteItem("shist", "Shallow History", "State model", "uml:ShallowHistory", false, "H"),
+                new PaletteItem("dhist", "Deep History", "State model", "uml:DeepHistory", false, "H*"),
+                new PaletteItem("entry", "Entry Point", "State model", "uml:EntryPoint", false, "○"),
+                new PaletteItem("exit", "Exit Point", "State model", "uml:ExitPoint", false, "⊗"),
                 new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
                 new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ])
@@ -139,7 +141,12 @@ public sealed class UmlModule : IModelingModule
         "uml:ForkJoin" => new SymbolStyle { FillColor = "#FF7C5E1A", StrokeColor = "#FF5C430D" },
         "uml:SendSignal" or "uml:AcceptEvent" or "uml:TimeEvent" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
         "uml:ObjectNode" or "uml:DataStore" => new SymbolStyle { FillColor = "#FFFFF8DC", StrokeColor = "#FF8C6D1F" },
-        "uml:Partition" => new SymbolStyle { FillColor = "#14FFF8DC", StrokeColor = "#FFA67C2E" },
+        "uml:Partition" or "uml:HorizontalPartition" => new SymbolStyle
+        {
+            FillColor = "#DDECF1FA",
+            StrokeColor = "#FF8B9BB4",
+            TextColor = "#FF1E3A5F"
+        },
         "uml:State" or "uml:CompositeState" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
         "uml:InitialState" or "uml:ActivityInitial" => new SymbolStyle { FillColor = "#FF8C6D1F", StrokeColor = "#FF6E5312" },
         "uml:FinalState" or "uml:ActivityFinal" or "uml:FlowFinal" or "uml:Terminate"

@@ -76,7 +76,7 @@
 			</Border>
 
 			<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,180">
-				<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="245,4,*,4,300">
+				<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="245,4,*">
 
 					<Grid x:Name="LeftSplitGrid" Grid.Column="0" RowDefinitions="*,4,160" Background="#FFFFFF">
 						<TabControl x:Name="LeftPane" Grid.Row="0" Background="#FFFFFF">
@@ -90,13 +90,16 @@
 									</StackPanel>
 									<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged" Background="#FFFFFF">
 										<TreeView.ContextMenu>
-											<ContextMenu>
-												<MenuItem Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
-												<Separator />
-												<MenuItem Header="Clone Element" Click="OnCloneElementClick" />
-												<MenuItem Header="Create Sibling" Click="OnSiblingElementClick" />
-												<Separator />
-												<MenuItem Header="Delete from Model" Click="OnDeleteElementClick" />
+											<ContextMenu Opening="OnModelTreeContextMenuOpening">
+												<MenuItem x:Name="TreeRenameDiagItem" Header="Rename Diagram... (F2)" Click="OnTreeRenameDiagramClick" />
+												<MenuItem x:Name="TreeDeleteDiagItem" Header="Delete Diagram" Click="OnTreeDeleteDiagramClick" />
+												<MenuItem x:Name="TreeEditElemItem" Header="Properties..." Click="OnTreeEditElementClick" />
+												<MenuItem x:Name="TreeUnmaskItem" Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
+												<Separator x:Name="TreeSep1" />
+												<MenuItem x:Name="TreeCloneItem" Header="Clone Element" Click="OnCloneElementClick" />
+												<MenuItem x:Name="TreeSiblingItem" Header="Create Sibling" Click="OnSiblingElementClick" />
+												<Separator x:Name="TreeSep2" />
+												<MenuItem x:Name="TreeDeleteElemItem" Header="Delete from Model" Click="OnDeleteElementClick" />
 											</ContextMenu>
 										</TreeView.ContextMenu>
 										<TreeView.ItemTemplate>
@@ -112,7 +115,14 @@
 							</TabItem>
 
 							<TabItem Header="Diagrams">
-								<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected" />
+								<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected">
+									<ListBox.ContextMenu>
+										<ContextMenu>
+											<MenuItem Header="Rename Diagram..." Click="OnListRenameDiagramClick" />
+											<MenuItem Header="Delete Diagram" Click="OnListDeleteDiagramClick" />
+										</ContextMenu>
+									</ListBox.ContextMenu>
+								</ListBox>
 							</TabItem>
 						</TabControl>
 
@@ -162,7 +172,7 @@
 							</StackPanel>
 						</Border>
 
-						<Grid ColumnDefinitions="148,*">
+						<Grid ColumnDefinitions="154,*">
 							<Border Grid.Column="0" Background="#F4F5F7" BorderBrush="#CBD5E1" BorderThickness="0,0,1,0">
 								<DockPanel>
 									<Border DockPanel.Dock="Top" Background="#ECEEF2" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="4">
@@ -180,151 +190,39 @@
 							</Border>
 
 							<Border Grid.Column="1" Background="#FFFFFF">
-								<controls:DiagramCanvas x:Name="CanvasControl">
-									<controls:DiagramCanvas.ContextMenu>
-										<ContextMenu>
-											<MenuItem Header="Copy (Ctrl+C)" Click="OnCopyClick" />
-											<MenuItem Header="Paste (Ctrl+V)" Click="OnPasteClick" />
-											<Separator />
-											<MenuItem Header="Remove from Diagram / Mask (Del)" Click="OnMaskSelectedClick" />
-											<MenuItem Header="Delete from Model (Shift+Del)" Click="OnDeleteSelectedClick" />
-											<Separator />
-											<MenuItem Header="Toggle Orthogonal Link" Click="OnToggleOrthogonalClick" />
-											<MenuItem Header="Clear Link Bendpoints" Click="OnClearBendpointsClick" />
-											<Separator />
-											<MenuItem Header="Fit to Window" Click="OnFitToWindowClick" />
-										</ContextMenu>
-									</controls:DiagramCanvas.ContextMenu>
-								</controls:DiagramCanvas>
+								<Grid>
+									<controls:DiagramCanvas x:Name="CanvasControl">
+										<controls:DiagramCanvas.ContextMenu>
+											<ContextMenu Opening="OnCanvasContextMenuOpening">
+												<MenuItem x:Name="CanvasPropertiesItem" Header="Properties..." Click="OnCanvasPropertiesClick" />
+												<MenuItem Header="Rename (F2)" Click="OnCanvasRenameClick" />
+												<MenuItem x:Name="CanvasAddLaneItem" Header="Add Partition Lane" Click="OnAddPartitionLaneClick" IsVisible="False" />
+												<MenuItem x:Name="CanvasRemoveLaneItem" Header="Remove Last Lane" Click="OnRemovePartitionLaneClick" IsVisible="False" />
+												<Separator x:Name="CanvasPartitionSep" IsVisible="False" />
+												<MenuItem Header="Copy (Ctrl+C)" Click="OnCopyClick" />
+												<MenuItem Header="Paste (Ctrl+V)" Click="OnPasteClick" />
+												<Separator />
+												<MenuItem Header="Remove from Diagram / Mask (Del)" Click="OnMaskSelectedClick" />
+												<MenuItem Header="Delete from Model (Shift+Del)" Click="OnDeleteSelectedClick" />
+												<Separator />
+												<MenuItem Header="Toggle Orthogonal Link" Click="OnToggleOrthogonalClick" />
+												<MenuItem Header="Clear Link Bendpoints" Click="OnClearBendpointsClick" />
+												<Separator />
+												<MenuItem Header="Fit to Window" Click="OnFitToWindowClick" />
+											</ContextMenu>
+										</controls:DiagramCanvas.ContextMenu>
+									</controls:DiagramCanvas>
+
+									<Canvas x:Name="InlineRenameLayer" IsVisible="False" Background="Transparent"
+											PointerPressed="OnInlineRenameBackdropPressed">
+										<TextBox x:Name="InlineRenameBox" MinWidth="130" FontSize="12" Padding="5,3"
+												 Background="#FFFFFF" BorderBrush="#2563EB" BorderThickness="1.5"
+												 KeyDown="OnInlineRenameKeyDown" LostFocus="OnInlineRenameLostFocus" />
+									</Canvas>
+								</Grid>
 							</Border>
 						</Grid>
 					</DockPanel>
-
-					<GridSplitter Grid.Column="3" Width="4" Background="#D4D4D8" ResizeDirection="Columns" />
-
-					<TabControl x:Name="RightPane" Grid.Column="4" Background="#F8FAFC">
-						<TabItem Header="Properties">
-							<ScrollViewer Margin="6">
-								<StackPanel>
-									<StackPanel x:Name="ElementPropertiesPanel" Spacing="5">
-										<TextBlock Text="Element Name" FontWeight="SemiBold" FontSize="12" />
-										<Grid ColumnDefinitions="*,Auto">
-											<TextBox x:Name="PropNameBox" FontSize="12" />
-											<Button Grid.Column="1" Classes="tool" Content="Apply" Click="OnApplyNameClick" Margin="4,0,0,0" />
-										</Grid>
-
-										<TextBlock Text="Element Type" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-										<Grid ColumnDefinitions="*,Auto">
-											<ComboBox x:Name="PropTypeBox" HorizontalAlignment="Stretch" FontSize="12" />
-											<Button Grid.Column="1" Classes="tool" Content="Convert" Click="OnConvertTypeClick" Margin="4,0,0,0" />
-										</Grid>
-
-										<TextBlock Text="Stereotype" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-										<TextBox x:Name="PropStereoBox" FontSize="12" PlaceholderText="e.g. entity, service" />
-										<CheckBox x:Name="PropAbstractCheck" Content="Is Abstract" FontSize="12" />
-										<TextBlock Text="Documentation / Guard" FontWeight="SemiBold" FontSize="12" />
-										<TextBox x:Name="PropDocBox" AcceptsReturn="True" Height="46" TextWrapping="Wrap" FontSize="12" />
-										<Button Classes="tool" Content="Save Metadata" Click="OnSaveMetadataClick" />
-
-										<Separator Margin="0,6" />
-
-										<TextBlock Text="Attributes" FontWeight="Bold" FontSize="12" />
-										<ListBox x:Name="AttributesList" Height="78" FontSize="11" SelectionChanged="OnAttributeSelected" />
-										<Grid ColumnDefinitions="54,*,*" Margin="0,2,0,0">
-											<ComboBox x:Name="AttrVisBox" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="AttrNameBox" Grid.Column="1" PlaceholderText="name" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="AttrTypeBox" Grid.Column="2" PlaceholderText="type" FontSize="11" />
-										</Grid>
-										<Grid ColumnDefinitions="*,Auto" Margin="0,2,0,0">
-											<TextBox x:Name="AttrMultBox" PlaceholderText="multiplicity (e.g. 0..*)" FontSize="11" Margin="0,0,6,0" />
-											<CheckBox x:Name="AttrStaticCheck" Grid.Column="1" Content="Static" FontSize="11" />
-										</Grid>
-										<StackPanel Orientation="Horizontal" Spacing="4">
-											<Button Classes="tool" Content="Add" Click="OnAddAttributeClick" />
-											<Button Classes="tool" Content="Update" Click="OnUpdateAttributeClick" />
-											<Button Classes="tool" Content="Remove" Click="OnRemoveAttributeClick" />
-										</StackPanel>
-
-										<Separator Margin="0,6" />
-
-										<TextBlock Text="Operations" FontWeight="Bold" FontSize="12" />
-										<ListBox x:Name="OperationsList" Height="78" FontSize="11" SelectionChanged="OnOperationSelected" />
-										<Grid ColumnDefinitions="54,*,*" Margin="0,2,0,0">
-											<ComboBox x:Name="OpVisBox" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="OpNameBox" Grid.Column="1" PlaceholderText="name" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="OpRetBox" Grid.Column="2" PlaceholderText="return" FontSize="11" />
-										</Grid>
-										<TextBox x:Name="OpParamsBox" PlaceholderText="params (e.g. id:int, name:string)" FontSize="11" />
-										<StackPanel Orientation="Horizontal" Spacing="10">
-											<CheckBox x:Name="OpStaticCheck" Content="Static" FontSize="11" />
-											<CheckBox x:Name="OpAbstractCheck" Content="Abstract" FontSize="11" />
-										</StackPanel>
-										<StackPanel Orientation="Horizontal" Spacing="4">
-											<Button Classes="tool" Content="Add" Click="OnAddOperationClick" />
-											<Button Classes="tool" Content="Update" Click="OnUpdateOperationClick" />
-											<Button Classes="tool" Content="Remove" Click="OnRemoveOperationClick" />
-										</StackPanel>
-									</StackPanel>
-
-									<StackPanel x:Name="RelationPropertiesPanel" Spacing="6" IsVisible="False">
-										<TextBlock x:Name="RelTypeLabel" Text="Relation" FontWeight="Bold" FontSize="13" />
-										<TextBlock Text="Label / Name" FontWeight="SemiBold" FontSize="12" />
-										<TextBox x:Name="RelNameBox" FontSize="12" />
-										<TextBlock Text="Stereotype" FontWeight="SemiBold" FontSize="12" />
-										<TextBox x:Name="RelStereoBox" FontSize="12" />
-										<TextBlock Text="Navigability" FontWeight="SemiBold" FontSize="12" />
-										<ComboBox x:Name="RelNavBox" HorizontalAlignment="Stretch" FontSize="12" />
-
-										<Separator Margin="0,4" />
-										<TextBlock Text="Source End" FontWeight="Bold" FontSize="12" />
-										<Grid ColumnDefinitions="54,*,68">
-											<ComboBox x:Name="RelSrcVisBox" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="RelSrcRoleBox" Grid.Column="1" PlaceholderText="role" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="RelSrcMultBox" Grid.Column="2" PlaceholderText="1" FontSize="11" />
-										</Grid>
-
-										<TextBlock Text="Target End" FontWeight="Bold" FontSize="12" Margin="0,4,0,0" />
-										<Grid ColumnDefinitions="54,*,68">
-											<ComboBox x:Name="RelDstVisBox" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="RelDstRoleBox" Grid.Column="1" PlaceholderText="role" FontSize="11" Margin="0,0,3,0" />
-											<TextBox x:Name="RelDstMultBox" Grid.Column="2" PlaceholderText="1..*" FontSize="11" />
-										</Grid>
-
-										<Separator Margin="0,4" />
-										<CheckBox x:Name="RelOrthogonalCheck" Content="Orthogonal Routing" FontSize="12" />
-										<StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
-											<Button Classes="tool" Content="Apply Relation" Click="OnApplyRelationClick" />
-											<Button Classes="tool" Content="Clear Bendpoints" Click="OnClearBendpointsClick" />
-										</StackPanel>
-									</StackPanel>
-								</StackPanel>
-							</ScrollViewer>
-						</TabItem>
-
-						<TabItem Header="Symbol">
-							<ScrollViewer Margin="8">
-								<StackPanel Spacing="8">
-									<TextBlock x:Name="SymbolEmptyHint" Text="Select an element on the diagram to edit its style."
-											   FontSize="12" Foreground="#64748B" TextWrapping="Wrap" />
-									<StackPanel x:Name="SymbolEditorPanel" Spacing="8" IsEnabled="False">
-										<TextBlock Text="Fill Color" FontWeight="SemiBold" FontSize="12" />
-										<WrapPanel x:Name="FillSwatchesPanel" />
-										<TextBox x:Name="SymFillBox" PlaceholderText="#FFFFFCE8" FontSize="11.5" />
-
-										<TextBlock Text="Border Color" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-										<WrapPanel x:Name="StrokeSwatchesPanel" />
-										<TextBox x:Name="SymStrokeBox" PlaceholderText="#FF9C7A2C" FontSize="11.5" />
-
-										<TextBlock Text="Font Size" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-										<TextBox x:Name="SymFontSizeBox" PlaceholderText="12" FontSize="12" />
-										<CheckBox x:Name="SymShowAttrCheck" Content="Show Attributes" FontSize="12" />
-										<CheckBox x:Name="SymShowOpsCheck" Content="Show Operations" FontSize="12" />
-										<Button Classes="tool" Content="Apply Symbol Style" Click="OnApplySymbolClick" />
-									</StackPanel>
-								</StackPanel>
-							</ScrollViewer>
-						</TabItem>
-					</TabControl>
 				</Grid>
 
 				<GridSplitter Grid.Row="1" Height="4" Background="#D4D4D8" ResizeDirection="Rows" />
@@ -412,6 +310,23 @@
 									Click="OnStartupCreateClick" />
 						</StackPanel>
 					</DockPanel>
+				</StackPanel>
+			</Border>
+		</Border>
+
+		<Border x:Name="RenameDiagramOverlay" Background="#800F172A" IsVisible="False">
+			<Border Width="380" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+					CornerRadius="8" Padding="20" HorizontalAlignment="Center" VerticalAlignment="Center"
+					BoxShadow="0 12 32 0 #40000000">
+				<StackPanel Spacing="12">
+					<TextBlock Text="Rename Diagram" FontSize="16" FontWeight="Bold" Foreground="#0F172A" />
+					<TextBox x:Name="RenameDiagramBox" PlaceholderText="Diagram name..."
+							 KeyDown="OnRenameDiagramKeyDown" />
+					<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+						<Button Classes="tool" Content="Cancel" Click="OnRenameDiagramCancelClick" />
+						<Button Classes="tool" Content="Rename" Background="#2563EB" Foreground="#FFFFFF"
+								Click="OnRenameDiagramConfirmClick" />
+					</StackPanel>
 				</StackPanel>
 			</Border>
 		</Border>

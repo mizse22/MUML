@@ -1,9 +1,11 @@
-﻿using Avalonia;
+﻿using System.ComponentModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using ModelioClone.Core.Commands;
 using ModelioClone.Core.Diagrams;
 using ModelioClone.Core.Model;
@@ -29,12 +31,6 @@ public sealed class ModelTreeNode
 
 public partial class MainWindow : Window
 {
-    private static readonly string[] VisibilityChoices = ["+", "-", "#", "~"];
-    private static readonly string[] FillPalette =
-        ["#FFFFFCE8", "#FFFFF3C4", "#FFEDF5FF", "#FFF2FAF2", "#FFFDF2F8", "#FFF3E8FF", "#FFFFFFFF", "#FFF1F5F9"];
-    private static readonly string[] StrokePalette =
-        ["#FF9C7A2C", "#FF3B73B9", "#FF3E7B3E", "#FF9D174D", "#FF6B21A8", "#FF334155", "#FFDC2626", "#FF0F172A"];
-
     private readonly ModuleRegistry _registry = new();
     private readonly CommandManager _commands = new();
     private readonly AuditService _auditService;
@@ -50,6 +46,9 @@ public partial class MainWindow : Window
     private ModelElement? _selectedElement;
     private DiagramNode? _selectedNode;
     private DiagramEdge? _selectedEdge;
+    private DiagramNode? _renamingNode;
+    private ModelElement? _renamingElement;
+    private Diagram? _diagramBeingRenamed;
     private IReadOnlyList<AuditIssue> _lastAuditIssues = [];
     private IReadOnlyList<ModelElement> _lastQueryResults = [];
     private List<(ModelElement Element, DiagramNode Node)> _clipboard = [];
@@ -78,11 +77,15 @@ public partial class MainWindow : Window
         CanvasControl.Registry = _registry;
         CanvasControl.SelectionChanged += OnCanvasSelectionChanged;
         CanvasControl.EdgeSelectionChanged += OnEdgeSelectionChanged;
+        CanvasControl.NodeRenameRequested += OnNodeDoubleClicked;
         CanvasControl.ActiveToolChanged += UpdatePaletteHighlight;
         CanvasControl.ModelMutated += RefreshAllViews;
         CanvasControl.ViewportChanged += () => MinimapControl.InvalidateVisual();
         CanvasControl.SizeChanged += (_, _) => MinimapControl.InvalidateVisual();
         CanvasControl.StatusChanged += msg => StatusText.Text = msg;
+
+        ModelTree.AddHandler(InputElement.PointerPressedEvent, OnModelTreeTunnelPointerPressed, RoutingStrategies.Tunnel);
+        DiagramsList.AddHandler(InputElement.PointerPressedEvent, OnDiagramsListTunnelPointerPressed, RoutingStrategies.Tunnel);
 
         MinimapControl.TargetCanvas = CanvasControl;
 
@@ -97,19 +100,6 @@ public partial class MainWindow : Window
         if (_startupDiagramDefs.Count > 0)
             StartupDiagramTypeBox.SelectedIndex = 0;
 
-        AttrVisBox.ItemsSource = VisibilityChoices;
-        AttrVisBox.SelectedIndex = 1;
-        OpVisBox.ItemsSource = VisibilityChoices;
-        OpVisBox.SelectedIndex = 0;
-        RelSrcVisBox.ItemsSource = VisibilityChoices;
-        RelSrcVisBox.SelectedIndex = 0;
-        RelDstVisBox.ItemsSource = VisibilityChoices;
-        RelDstVisBox.SelectedIndex = 0;
-        RelNavBox.ItemsSource = Enum.GetValues<NavigabilityKind>();
-        RelNavBox.SelectedIndex = 1;
-
-        BuildColorSwatches();
-
         PythonCodeBox.Text = """
             classes = model.find_by_type("uml:Class")
             print("Classes found:", len(classes))
@@ -122,62 +112,267 @@ public partial class MainWindow : Window
         ShowStartupOverlay(allowCancel: false);
     }
 
-    private void BuildColorSwatches()
+    private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
     {
-        FillSwatchesPanel.Children.Clear();
-        foreach (var hex in FillPalette)
+        var elem = targetElement ?? _project.FindElement(node.ElementId);
+        if (elem is null) return;
+
+        if (targetElement is null &&
+            elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType")
         {
-            var colorHex = hex;
-            var btn = new Button
-            {
-                Width = 24,
-                Height = 22,
-                Margin = new Thickness(0, 0, 4, 4),
-                Padding = new Thickness(0),
-                Background = SolidColorBrush.Parse(colorHex),
-                BorderBrush = SolidColorBrush.Parse("#FF94A3B8"),
-                BorderThickness = new Thickness(1)
-            };
-            ToolTip.SetTip(btn, colorHex);
-            btn.Click += (_, _) => ApplyQuickColor(isFill: true, colorHex);
-            FillSwatchesPanel.Children.Add(btn);
+            await OpenElementEditionAsync(elem, node);
+            return;
         }
 
-        StrokeSwatchesPanel.Children.Clear();
-        foreach (var hex in StrokePalette)
+        BeginInlineRename(node, targetElement, targetScreenRect);
+    }
+
+    private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)
+    {
+        var dialog = new ElementEditionWindow(element, node, _commands, RefreshAllViews);
+        await dialog.ShowDialog(this);
+        RefreshAllViews();
+    }
+
+    private async void OnCanvasPropertiesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selectedNode is null) return;
+        var elem = _project.FindElement(_selectedNode.ElementId);
+        if (elem is not null)
+            await OpenElementEditionAsync(elem, _selectedNode);
+    }
+
+    private async void OnTreeEditElementClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selectedElement is null) return;
+        var node = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == _selectedElement.Id);
+        await OpenElementEditionAsync(_selectedElement, node);
+    }
+
+    private void OnModelTreeTunnelPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(ModelTree).Properties.IsRightButtonPressed &&
+            e.Source is StyledElement { DataContext: ModelTreeNode node })
         {
-            var colorHex = hex;
-            var btn = new Button
-            {
-                Width = 24,
-                Height = 22,
-                Margin = new Thickness(0, 0, 4, 4),
-                Padding = new Thickness(0),
-                Background = SolidColorBrush.Parse(colorHex),
-                BorderBrush = SolidColorBrush.Parse("#FF475569"),
-                BorderThickness = new Thickness(1)
-            };
-            ToolTip.SetTip(btn, colorHex);
-            btn.Click += (_, _) => ApplyQuickColor(isFill: false, colorHex);
-            StrokeSwatchesPanel.Children.Add(btn);
+            ModelTree.SelectedItem = node;
         }
     }
 
-    private void ApplyQuickColor(bool isFill, string hex)
+    private void OnDiagramsListTunnelPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(DiagramsList).Properties.IsRightButtonPressed &&
+            e.Source is StyledElement { DataContext: string diagName })
+        {
+            var idx = _project.Diagrams.FindIndex(d => d.Name == diagName);
+            if (idx >= 0) DiagramsList.SelectedIndex = idx;
+        }
+    }
+
+    private void BeginInlineRename(DiagramNode node, ModelElement? targetElement = null, Rect? targetScreenRect = null)
+    {
+        var elem = targetElement ?? _project.FindElement(node.ElementId);
+        if (elem is null) return;
+
+        _renamingNode = node;
+        _renamingElement = elem;
+        var rect = targetScreenRect ?? CanvasControl.GetNodeScreenBounds(node);
+        var boxW = Math.Clamp(rect.Width, 130, 260);
+        var x = Math.Clamp(rect.X, 4, Math.Max(4, CanvasControl.Bounds.Width - boxW - 4));
+        var y = Math.Clamp(rect.Y + 2, 4, Math.Max(4, CanvasControl.Bounds.Height - 36));
+
+        InlineRenameBox.Width = boxW;
+        InlineRenameBox.Text = elem.Name;
+        Canvas.SetLeft(InlineRenameBox, x);
+        Canvas.SetTop(InlineRenameBox, y);
+        InlineRenameLayer.IsVisible = true;
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            InlineRenameBox.Focus();
+            InlineRenameBox.SelectAll();
+        });
+    }
+
+    private void CommitInlineRename(bool apply)
+    {
+        if (_renamingNode is null) return;
+
+        var elem = _renamingElement ?? _project.FindElement(_renamingNode.ElementId);
+        _renamingNode = null;
+        _renamingElement = null;
+        InlineRenameLayer.IsVisible = false;
+
+        if (apply && elem is not null)
+        {
+            var newName = InlineRenameBox.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(newName) && newName != elem.Name)
+            {
+                _commands.Execute(new RenameElementCommand(elem, newName));
+                StatusText.Text = $"Renamed to '{newName}'";
+            }
+        }
+
+        CanvasControl.Focus();
+    }
+
+    private void OnInlineRenameKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CommitInlineRename(true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CommitInlineRename(false);
+            e.Handled = true;
+        }
+    }
+
+    private void OnInlineRenameLostFocus(object? sender, RoutedEventArgs e) =>
+        CommitInlineRename(true);
+
+    private void OnInlineRenameBackdropPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.Source == InlineRenameLayer)
+            CommitInlineRename(true);
+    }
+
+    private void OnCanvasRenameClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selectedNode is not null)
+            BeginInlineRename(_selectedNode);
+    }
+
+    private void OnCanvasContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        var elem = _selectedNode is not null ? _project.FindElement(_selectedNode.ElementId) : null;
+        var isPartition = elem?.ElementType is "uml:Partition" or "uml:HorizontalPartition";
+        CanvasPropertiesItem.IsVisible = _selectedNode is not null;
+        CanvasAddLaneItem.IsVisible = isPartition;
+        CanvasRemoveLaneItem.IsVisible = isPartition && elem!.Children.Count > 1;
+        CanvasPartitionSep.IsVisible = isPartition;
+    }
+
+    private void OnAddPartitionLaneClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedNode is null) return;
-        var updated = _selectedNode.Style.Clone();
-        if (isFill)
+        var container = _project.FindElement(_selectedNode.ElementId);
+        if (container?.ElementType is not ("uml:Partition" or "uml:HorizontalPartition")) return;
+
+        var lane = new ModelElement
         {
-            updated.FillColor = hex;
-            SymFillBox.Text = hex;
-        }
-        else
+            Name = $"Partition{container.Children.Count}",
+            ElementType = container.ElementType
+        };
+        _commands.Execute(new AddElementCommand(_project, container.Id, lane));
+        StatusText.Text = $"Added lane '{lane.Name}'";
+    }
+
+    private void OnRemovePartitionLaneClick(object? sender, RoutedEventArgs e)
+    {
+        if (_selectedNode is null) return;
+        var container = _project.FindElement(_selectedNode.ElementId);
+        if (container?.ElementType is not ("uml:Partition" or "uml:HorizontalPartition") || container.Children.Count <= 1) return;
+
+        var last = container.Children[^1];
+        _commands.Execute(new RemoveElementCommand(_project, last.Id));
+        StatusText.Text = $"Removed lane '{last.Name}'";
+    }
+
+    private void OpenRenameDiagramOverlay(Diagram diagram)
+    {
+        _diagramBeingRenamed = diagram;
+        RenameDiagramBox.Text = diagram.Name;
+        RenameDiagramOverlay.IsVisible = true;
+        Dispatcher.UIThread.Post(() =>
         {
-            updated.StrokeColor = hex;
-            SymStrokeBox.Text = hex;
+            RenameDiagramBox.Focus();
+            RenameDiagramBox.SelectAll();
+        });
+    }
+
+    private void CloseRenameDiagramOverlay(bool apply)
+    {
+        var diag = _diagramBeingRenamed;
+        _diagramBeingRenamed = null;
+        RenameDiagramOverlay.IsVisible = false;
+
+        if (apply && diag is not null)
+        {
+            var newName = RenameDiagramBox.Text?.Trim();
+            if (!string.IsNullOrWhiteSpace(newName) && newName != diag.Name)
+            {
+                _commands.Execute(new RenameDiagramCommand(diag, newName));
+                StatusText.Text = $"Renamed diagram to '{newName}'";
+            }
         }
-        _commands.Execute(new UpdateSymbolStyleCommand(_selectedNode, updated));
+    }
+
+    private void OnRenameDiagramKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            CloseRenameDiagramOverlay(true);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            CloseRenameDiagramOverlay(false);
+            e.Handled = true;
+        }
+    }
+
+    private void OnRenameDiagramConfirmClick(object? sender, RoutedEventArgs e) =>
+        CloseRenameDiagramOverlay(true);
+
+    private void OnRenameDiagramCancelClick(object? sender, RoutedEventArgs e) =>
+        CloseRenameDiagramOverlay(false);
+
+    private void DeleteDiagram(Diagram diagram)
+    {
+        _commands.Execute(new RemoveDiagramCommand(_project, diagram));
+        StatusText.Text = $"Deleted diagram '{diagram.Name}'";
+    }
+
+    private void OnModelTreeContextMenuOpening(object? sender, CancelEventArgs e)
+    {
+        var isDiagram = ModelTree.SelectedItem is ModelTreeNode { Diagram: not null };
+        TreeRenameDiagItem.IsVisible = isDiagram;
+        TreeDeleteDiagItem.IsVisible = isDiagram;
+        TreeEditElemItem.IsVisible = !isDiagram;
+        TreeUnmaskItem.IsVisible = !isDiagram;
+        TreeSep1.IsVisible = !isDiagram;
+        TreeCloneItem.IsVisible = !isDiagram;
+        TreeSiblingItem.IsVisible = !isDiagram;
+        TreeSep2.IsVisible = !isDiagram;
+        TreeDeleteElemItem.IsVisible = !isDiagram;
+    }
+
+    private void OnTreeRenameDiagramClick(object? sender, RoutedEventArgs e)
+    {
+        if (ModelTree.SelectedItem is ModelTreeNode { Diagram: { } diag })
+            OpenRenameDiagramOverlay(diag);
+    }
+
+    private void OnTreeDeleteDiagramClick(object? sender, RoutedEventArgs e)
+    {
+        if (ModelTree.SelectedItem is ModelTreeNode { Diagram: { } diag })
+            DeleteDiagram(diag);
+    }
+
+    private void OnListRenameDiagramClick(object? sender, RoutedEventArgs e)
+    {
+        var idx = DiagramsList.SelectedIndex;
+        if (idx >= 0 && idx < _project.Diagrams.Count)
+            OpenRenameDiagramOverlay(_project.Diagrams[idx]);
+    }
+
+    private void OnListDeleteDiagramClick(object? sender, RoutedEventArgs e)
+    {
+        var idx = DiagramsList.SelectedIndex;
+        if (idx >= 0 && idx < _project.Diagrams.Count)
+            DeleteDiagram(_project.Diagrams[idx]);
     }
 
     private ProjectModel CreateEmptyProject(string projectName, string initialDiagramType)
@@ -290,6 +485,7 @@ public partial class MainWindow : Window
 
     private void LoadProject(ProjectModel project, string? projectPath = null)
     {
+        CommitInlineRename(false);
         _project = project;
         _currentProjectPath = projectPath;
         _commands.Clear();
@@ -312,7 +508,6 @@ public partial class MainWindow : Window
             : $"{_project.Name} - ModelioClone ({_currentProjectPath})";
 
         RefreshDiagramTypesBox();
-        RefreshAllTypeChoices();
         RefreshAllViews();
         BuildPalette();
         StatusText.Text = $"Loaded project '{_project.Name}'";
@@ -322,7 +517,8 @@ public partial class MainWindow : Window
     {
         _openDiagrams.RemoveAll(d => !_project.Diagrams.Contains(d));
 
-        if (_activeDiagram is not null && !_project.Diagrams.Contains(_activeDiagram))
+        if ((_activeDiagram is not null && !_project.Diagrams.Contains(_activeDiagram)) ||
+            (_activeDiagram is null && _project.Diagrams.Count > 0))
         {
             _activeDiagram = _openDiagrams.FirstOrDefault() ?? _project.Diagrams.FirstOrDefault();
             if (_activeDiagram is not null && !_openDiagrams.Contains(_activeDiagram))
@@ -372,7 +568,6 @@ public partial class MainWindow : Window
             MinimapControl.Diagram = _activeDiagram;
             MinimapControl.InvalidateVisual();
 
-            RefreshInspector();
             UpdateUndoRedoUi();
             ProjectSummaryText.Text = $"{_project.Name} | Elements: {_project.GetAllElements().Count()} | Relations: {_project.Relations.Count} | Diagrams: {_project.Diagrams.Count}";
         }
@@ -436,17 +631,26 @@ public partial class MainWindow : Window
             };
             tabContent.Children.Add(closeBtn);
 
+            var renameItem = new MenuItem { Header = "Rename Diagram..." };
+            renameItem.Click += (_, _) => OpenRenameDiagramOverlay(captured);
+            var closeItem = new MenuItem { Header = "Close Tab" };
+            closeItem.Click += (_, _) => CloseDiagramTab(captured);
+            var deleteItem = new MenuItem { Header = "Delete Diagram" };
+            deleteItem.Click += (_, _) => DeleteDiagram(captured);
+
             var tabBtn = new Button
             {
                 Content = tabContent,
                 Padding = new Thickness(8, 4),
                 CornerRadius = new CornerRadius(3, 3, 0, 0),
                 Background = isActive ? Brushes.White : SolidColorBrush.Parse("#FFE2E8F0"),
-                BorderBrush = SolidColorBrush.Parse("#FFCBD5E1"),
-                BorderThickness = isActive ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0)
+                BorderBrush = isActive ? SolidColorBrush.Parse("#FF2563EB") : SolidColorBrush.Parse("#FFCBD5E1"),
+                BorderThickness = isActive ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0),
+                ContextMenu = new ContextMenu
+                {
+                    Items = { renameItem, closeItem, new Separator(), deleteItem }
+                }
             };
-            if (isActive)
-                tabBtn.BorderBrush = SolidColorBrush.Parse("#FF2563EB");
 
             tabBtn.Click += (_, _) => SwitchActiveDiagram(captured);
             DiagramTabsPanel.Children.Add(tabBtn);
@@ -455,6 +659,7 @@ public partial class MainWindow : Window
 
     private void CloseDiagramTab(Diagram diagram)
     {
+        CommitInlineRename(false);
         _openDiagrams.Remove(diagram);
         if (_activeDiagram == diagram)
         {
@@ -472,6 +677,7 @@ public partial class MainWindow : Window
 
     private void SwitchActiveDiagram(Diagram diagram)
     {
+        CommitInlineRename(false);
         if (!_openDiagrams.Contains(diagram))
             _openDiagrams.Add(diagram);
 
@@ -596,16 +802,6 @@ public partial class MainWindow : Window
         StatusText.Text = $"Created {diag.Name}";
     }
 
-    private void RefreshAllTypeChoices()
-    {
-        var types = _registry.Modules
-            .Where(m => _project.EnabledModules.Contains(m.Id, StringComparer.OrdinalIgnoreCase))
-            .SelectMany(m => m.ElementTypes)
-            .Distinct()
-            .ToList();
-        PropTypeBox.ItemsSource = types;
-    }
-
     private void BuildPalette()
     {
         PalettePanel.Children.Clear();
@@ -635,7 +831,7 @@ public partial class MainWindow : Window
                 var captured = item;
                 var btn = new Button
                 {
-                    Width = 36,
+                    Width = 34,
                     Height = 30,
                     Margin = new Thickness(2),
                     Padding = new Thickness(4),
@@ -655,15 +851,10 @@ public partial class MainWindow : Window
                 grid.Children.Add(btn);
             }
 
-            var chevron = new TextBlock
+            var headerGrid = new Grid
             {
-                Text = "▾",
-                FontSize = 11,
-                Foreground = SolidColorBrush.Parse("#FF475569"),
-                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
-                Margin = new Thickness(4, 0, 0, 0)
+                ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto")
             };
-            DockPanel.SetDock(chevron, Dock.Right);
 
             var folderIcon = new ModelioIcon
             {
@@ -673,7 +864,7 @@ public partial class MainWindow : Window
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 5, 0)
             };
-            DockPanel.SetDock(folderIcon, Dock.Left);
+            Grid.SetColumn(folderIcon, 0);
 
             var titleText = new TextBlock
             {
@@ -684,15 +875,25 @@ public partial class MainWindow : Window
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
+            Grid.SetColumn(titleText, 1);
 
-            var headerDock = new DockPanel { LastChildFill = true };
-            headerDock.Children.Add(chevron);
-            headerDock.Children.Add(folderIcon);
-            headerDock.Children.Add(titleText);
+            var chevron = new TextBlock
+            {
+                Text = "▾",
+                FontSize = 11,
+                Foreground = SolidColorBrush.Parse("#FF475569"),
+                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+                Margin = new Thickness(4, 0, 0, 0)
+            };
+            Grid.SetColumn(chevron, 2);
+
+            headerGrid.Children.Add(folderIcon);
+            headerGrid.Children.Add(titleText);
+            headerGrid.Children.Add(chevron);
 
             var headerBtn = new Button
             {
-                Content = headerDock,
+                Content = headerGrid,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 Padding = new Thickness(6, 4),
@@ -754,95 +955,11 @@ public partial class MainWindow : Window
             : $"Create tool '{item.Label}': click on canvas to place.";
     }
 
-    private void RefreshInspector()
-    {
-        if (_selectedEdge is not null)
-        {
-            var rel = _project.FindRelation(_selectedEdge.RelationId);
-            if (rel is not null)
-            {
-                ElementPropertiesPanel.IsVisible = false;
-                RelationPropertiesPanel.IsVisible = true;
-                RelTypeLabel.Text = rel.RelationType;
-                RelNameBox.Text = rel.Name;
-                RelStereoBox.Text = rel.Stereotype;
-                RelNavBox.SelectedItem = rel.Navigability;
-                RelSrcVisBox.SelectedIndex = VisibilityToIndex(rel.SourceVisibility);
-                RelSrcRoleBox.Text = rel.SourceRole;
-                RelSrcMultBox.Text = rel.SourceMultiplicity;
-                RelDstVisBox.SelectedIndex = VisibilityToIndex(rel.TargetVisibility);
-                RelDstRoleBox.Text = rel.TargetRole;
-                RelDstMultBox.Text = rel.TargetMultiplicity;
-                RelOrthogonalCheck.IsChecked = _selectedEdge.IsOrthogonal;
-                UpdateSymbolPanelState();
-                return;
-            }
-        }
-
-        ElementPropertiesPanel.IsVisible = true;
-        RelationPropertiesPanel.IsVisible = false;
-
-        if (_selectedElement is not null)
-        {
-            var prevAttrIdx = AttributesList.SelectedIndex;
-            var prevOpIdx = OperationsList.SelectedIndex;
-
-            PropNameBox.Text = _selectedElement.Name;
-            PropTypeBox.SelectedItem = _selectedElement.ElementType;
-            PropStereoBox.Text = _selectedElement.Stereotype;
-            PropAbstractCheck.IsChecked = _selectedElement.IsAbstract;
-            PropDocBox.Text = _selectedElement.Documentation;
-            AttributesList.ItemsSource = _selectedElement.Attributes.Select(a => a.FormatSignature()).ToList();
-            OperationsList.ItemsSource = _selectedElement.Operations.Select(o => o.FormatSignature()).ToList();
-
-            if (prevAttrIdx >= 0 && prevAttrIdx < _selectedElement.Attributes.Count)
-                AttributesList.SelectedIndex = prevAttrIdx;
-            if (prevOpIdx >= 0 && prevOpIdx < _selectedElement.Operations.Count)
-                OperationsList.SelectedIndex = prevOpIdx;
-        }
-
-        UpdateSymbolPanelState();
-    }
-
-    private void UpdateSymbolPanelState()
-    {
-        var hasNode = _selectedNode is not null;
-        SymbolEmptyHint.IsVisible = !hasNode;
-        SymbolEditorPanel.IsEnabled = hasNode;
-
-        if (_selectedNode is not null)
-        {
-            SymFillBox.Text = _selectedNode.Style.FillColor;
-            SymStrokeBox.Text = _selectedNode.Style.StrokeColor;
-            SymFontSizeBox.Text = _selectedNode.Style.FontSize.ToString("0.#");
-            SymShowAttrCheck.IsChecked = _selectedNode.Style.ShowAttributes;
-            SymShowOpsCheck.IsChecked = _selectedNode.Style.ShowOperations;
-        }
-        else
-        {
-            SymFillBox.Text = string.Empty;
-            SymStrokeBox.Text = string.Empty;
-            SymFontSizeBox.Text = string.Empty;
-            SymShowAttrCheck.IsChecked = false;
-            SymShowOpsCheck.IsChecked = false;
-        }
-    }
-
-    private void AdjustSelectedClassifierHeight()
-    {
-        if (_selectedElement is null || _selectedNode is null) return;
-        if (_selectedElement.ElementType is not ("uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType")) return;
-
-        var preferred = DiagramCanvas.ComputePreferredClassifierHeight(_selectedElement, _selectedNode.Style);
-        if (preferred > _selectedNode.Height)
-            _selectedNode.Height = preferred;
-    }
-
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
 
-        if (StartupOverlay.IsVisible)
+        if (StartupOverlay.IsVisible || RenameDiagramOverlay.IsVisible || InlineRenameLayer.IsVisible)
             return;
 
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
@@ -854,6 +971,22 @@ public partial class MainWindow : Window
 
         if (e.Source is TextBox)
             return;
+
+        if (e.Key == Key.F2)
+        {
+            if (_selectedNode is not null)
+            {
+                BeginInlineRename(_selectedNode);
+                e.Handled = true;
+                return;
+            }
+            if (ModelTree.SelectedItem is ModelTreeNode { Diagram: { } diag })
+            {
+                OpenRenameDiagramOverlay(diag);
+                e.Handled = true;
+                return;
+            }
+        }
 
         if (ctrl && e.Key == Key.C) { OnCopyClick(this, new RoutedEventArgs()); e.Handled = true; return; }
         if (ctrl && e.Key == Key.V) { OnPasteClick(this, new RoutedEventArgs()); e.Handled = true; return; }
@@ -896,7 +1029,6 @@ public partial class MainWindow : Window
             _selectedElement = _project.FindElement(primary.ElementId);
         if (all.Count > 1)
             StatusText.Text = $"Selected {all.Count} nodes";
-        RefreshInspector();
     }
 
     private void OnEdgeSelectionChanged(DiagramEdge? edge)
@@ -904,7 +1036,6 @@ public partial class MainWindow : Window
         _selectedEdge = edge;
         if (edge is not null)
             _selectedNode = null;
-        RefreshInspector();
     }
 
     private void OnModelTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -926,155 +1057,8 @@ public partial class MainWindow : Window
                 _selectedElement = treeNode.Element;
                 _selectedNode = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == treeNode.Element.Id);
                 CanvasControl.SelectByElementId(treeNode.Element.Id, raiseEvent: false);
-                RefreshInspector();
             }
         }
-    }
-
-    private void OnAttributeSelected(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_isRefreshingUi || _selectedElement is null) return;
-        var idx = AttributesList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
-
-        var attr = _selectedElement.Attributes[idx];
-        AttrVisBox.SelectedIndex = VisibilityToIndex(attr.Visibility);
-        AttrNameBox.Text = attr.Name;
-        AttrTypeBox.Text = attr.TypeName;
-        AttrMultBox.Text = attr.Multiplicity;
-        AttrStaticCheck.IsChecked = attr.IsStatic;
-    }
-
-    private void OnOperationSelected(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_isRefreshingUi || _selectedElement is null) return;
-        var idx = OperationsList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
-
-        var op = _selectedElement.Operations[idx];
-        OpVisBox.SelectedIndex = VisibilityToIndex(op.Visibility);
-        OpNameBox.Text = op.Name;
-        OpRetBox.Text = op.ReturnType;
-        OpParamsBox.Text = op.FormatParameters();
-        OpStaticCheck.IsChecked = op.IsStatic;
-        OpAbstractCheck.IsChecked = op.IsAbstract;
-    }
-
-    private void OnAddAttributeClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null || string.IsNullOrWhiteSpace(AttrNameBox.Text)) return;
-        var attr = new ModelAttribute
-        {
-            Name = AttrNameBox.Text.Trim(),
-            TypeName = string.IsNullOrWhiteSpace(AttrTypeBox.Text) ? "string" : AttrTypeBox.Text.Trim(),
-            Visibility = IndexToVisibility(AttrVisBox.SelectedIndex),
-            Multiplicity = AttrMultBox.Text?.Trim() ?? string.Empty,
-            IsStatic = AttrStaticCheck.IsChecked == true
-        };
-        _commands.Execute(new AddAttributeCommand(_selectedElement, attr));
-        AdjustSelectedClassifierHeight();
-        CanvasControl.InvalidateVisual();
-        AttrNameBox.Text = string.Empty;
-        AttrMultBox.Text = string.Empty;
-    }
-
-    private void OnUpdateAttributeClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null) return;
-        var idx = AttributesList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Attributes.Count || string.IsNullOrWhiteSpace(AttrNameBox.Text)) return;
-
-        var target = _selectedElement.Attributes[idx];
-        _commands.Execute(new UpdateAttributeCommand(
-            target,
-            AttrNameBox.Text.Trim(),
-            string.IsNullOrWhiteSpace(AttrTypeBox.Text) ? "string" : AttrTypeBox.Text.Trim(),
-            IndexToVisibility(AttrVisBox.SelectedIndex),
-            AttrMultBox.Text?.Trim() ?? string.Empty,
-            AttrStaticCheck.IsChecked == true));
-    }
-
-    private void OnRemoveAttributeClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null) return;
-        var idx = AttributesList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
-        _commands.Execute(new RemoveAttributeCommand(_selectedElement, _selectedElement.Attributes[idx]));
-    }
-
-    private void OnAddOperationClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null || string.IsNullOrWhiteSpace(OpNameBox.Text)) return;
-        var op = new ModelOperation
-        {
-            Name = OpNameBox.Text.Trim(),
-            ReturnType = string.IsNullOrWhiteSpace(OpRetBox.Text) ? "void" : OpRetBox.Text.Trim(),
-            Visibility = IndexToVisibility(OpVisBox.SelectedIndex),
-            Parameters = ModelOperation.ParseParameters(OpParamsBox.Text),
-            IsStatic = OpStaticCheck.IsChecked == true,
-            IsAbstract = OpAbstractCheck.IsChecked == true
-        };
-        _commands.Execute(new AddOperationCommand(_selectedElement, op));
-        AdjustSelectedClassifierHeight();
-        CanvasControl.InvalidateVisual();
-        OpNameBox.Text = string.Empty;
-        OpParamsBox.Text = string.Empty;
-    }
-
-    private void OnUpdateOperationClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null) return;
-        var idx = OperationsList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Operations.Count || string.IsNullOrWhiteSpace(OpNameBox.Text)) return;
-
-        var target = _selectedElement.Operations[idx];
-        _commands.Execute(new UpdateOperationCommand(
-            target,
-            OpNameBox.Text.Trim(),
-            string.IsNullOrWhiteSpace(OpRetBox.Text) ? "void" : OpRetBox.Text.Trim(),
-            IndexToVisibility(OpVisBox.SelectedIndex),
-            ModelOperation.ParseParameters(OpParamsBox.Text),
-            OpStaticCheck.IsChecked == true,
-            OpAbstractCheck.IsChecked == true));
-    }
-
-    private void OnRemoveOperationClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null) return;
-        var idx = OperationsList.SelectedIndex;
-        if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
-        _commands.Execute(new RemoveOperationCommand(_selectedElement, _selectedElement.Operations[idx]));
-    }
-
-    private void OnApplyRelationClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedEdge is null) return;
-        var rel = _project.FindRelation(_selectedEdge.RelationId);
-        if (rel is null) return;
-
-        var nav = RelNavBox.SelectedItem is NavigabilityKind n ? n : rel.Navigability;
-        var ortho = RelOrthogonalCheck.IsChecked == true;
-
-        var cmds = new List<IModelCommand>
-        {
-            new UpdateRelationCommand(
-                rel,
-                RelNameBox.Text?.Trim() ?? string.Empty,
-                RelStereoBox.Text?.Trim() ?? string.Empty,
-                RelSrcRoleBox.Text?.Trim() ?? string.Empty,
-                RelSrcMultBox.Text?.Trim() ?? string.Empty,
-                IndexToVisibility(RelSrcVisBox.SelectedIndex),
-                RelDstRoleBox.Text?.Trim() ?? string.Empty,
-                RelDstMultBox.Text?.Trim() ?? string.Empty,
-                IndexToVisibility(RelDstVisBox.SelectedIndex),
-                nav)
-        };
-
-        if (_selectedEdge.IsOrthogonal != ortho)
-            cmds.Add(new UpdateEdgeRoutingCommand(_selectedEdge, ortho, _selectedEdge.Waypoints));
-
-        _commands.Execute(cmds.Count == 1 ? cmds[0] : new CompositeCommand("Update Relation", cmds));
-        StatusText.Text = "Updated relation properties";
     }
 
     private void OnClearBendpointsClick(object? sender, RoutedEventArgs e)
@@ -1090,22 +1074,6 @@ public partial class MainWindow : Window
         _commands.Execute(new UpdateEdgeRoutingCommand(_selectedEdge, !_selectedEdge.IsOrthogonal, []));
         StatusText.Text = _selectedEdge.IsOrthogonal ? "Link routing: Orthogonal" : "Link routing: Straight";
     }
-
-    private static int VisibilityToIndex(VisibilityKind v) => v switch
-    {
-        VisibilityKind.Public => 0,
-        VisibilityKind.Private => 1,
-        VisibilityKind.Protected => 2,
-        _ => 3
-    };
-
-    private static VisibilityKind IndexToVisibility(int idx) => idx switch
-    {
-        0 => VisibilityKind.Public,
-        1 => VisibilityKind.Private,
-        2 => VisibilityKind.Protected,
-        _ => VisibilityKind.Package
-    };
 
     private void OnTreeSearchTextChanged(object? sender, TextChangedEventArgs e) => RefreshModelTree();
     private void OnTreeTypeFilterChanged(object? sender, SelectionChangedEventArgs e) => RefreshModelTree();
@@ -1333,46 +1301,6 @@ public partial class MainWindow : Window
         StatusText.Text = "Deleted element from model.";
     }
 
-    private void OnApplyNameClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null || string.IsNullOrWhiteSpace(PropNameBox.Text)) return;
-        _commands.Execute(new RenameElementCommand(_selectedElement, PropNameBox.Text.Trim()));
-    }
-
-    private void OnConvertTypeClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null || PropTypeBox.SelectedItem is not string newType) return;
-        var linkedNodes = _project.Diagrams
-            .SelectMany(d => d.Nodes)
-            .Where(n => n.ElementId == _selectedElement.Id)
-            .ToList();
-        var style = _registry.GetDefaultStyle(newType);
-        _commands.Execute(new ChangeElementTypeCommand(_selectedElement, newType, style, linkedNodes));
-        StatusText.Text = $"Converted '{_selectedElement.Name}' to {newType}";
-    }
-
-    private void OnSaveMetadataClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedElement is null) return;
-        _commands.Execute(new UpdateMetadataCommand(
-            _selectedElement,
-            PropStereoBox.Text?.Trim() ?? string.Empty,
-            PropAbstractCheck.IsChecked == true,
-            PropDocBox.Text ?? string.Empty));
-    }
-
-    private void OnApplySymbolClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedNode is null) return;
-        var updated = _selectedNode.Style.Clone();
-        if (!string.IsNullOrWhiteSpace(SymFillBox.Text)) updated.FillColor = SymFillBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(SymStrokeBox.Text)) updated.StrokeColor = SymStrokeBox.Text.Trim();
-        if (double.TryParse(SymFontSizeBox.Text, out var fs) && fs >= 8) updated.FontSize = fs;
-        updated.ShowAttributes = SymShowAttrCheck.IsChecked == true;
-        updated.ShowOperations = SymShowOpsCheck.IsChecked == true;
-        _commands.Execute(new UpdateSymbolStyleCommand(_selectedNode, updated));
-    }
-
     private void OnLayoutTreeClick(object? sender, RoutedEventArgs e)
     {
         if (_activeDiagram is null) return;
@@ -1466,7 +1394,6 @@ public partial class MainWindow : Window
         CanvasControl.CenterOnElement(elementId);
         _selectedNode = CanvasControl.SelectedNode;
         MinimapControl.InvalidateVisual();
-        RefreshInspector();
     }
 
     private void OnRunQueryClick(object? sender, RoutedEventArgs e)
