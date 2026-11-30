@@ -1,13 +1,17 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using ModelioClone.Core.Commands;
 using ModelioClone.Core.Diagrams;
 using ModelioClone.Core.Model;
 using ModelioClone.Core.Modules;
 using ModelioClone.Core.Project;
+using ModelioClone.Desktop.Export;
 
 namespace ModelioClone.Desktop.Controls;
 
@@ -56,6 +60,7 @@ public sealed class DiagramCanvas : Control
     public event Action<DiagramNode?, IReadOnlyCollection<DiagramNode>>? SelectionChanged;
     public event Action<DiagramEdge?>? EdgeSelectionChanged;
     public event Action? ModelMutated;
+    public event Action? ViewportChanged;
     public event Action<string>? StatusChanged;
 
     public DiagramCanvas()
@@ -115,6 +120,21 @@ public sealed class DiagramCanvas : Control
         InvalidateVisual();
     }
 
+    public void CenterOnElement(Guid elementId)
+    {
+        if (Diagram is null || Bounds.Width < 20 || Bounds.Height < 20)
+            return;
+
+        var hit = Diagram.Nodes.FirstOrDefault(n => n.ElementId == elementId);
+        if (hit is null) return;
+
+        var center = GetCenter(hit);
+        Diagram.PanX = Bounds.Width / 2 - center.X * Diagram.Zoom;
+        Diagram.PanY = Bounds.Height / 2 - center.Y * Diagram.Zoom;
+        InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
     public void FitToWindow(double padding = 40)
     {
         if (Diagram is null || Diagram.Nodes.Count == 0 || Bounds.Width < 20 || Bounds.Height < 20)
@@ -135,6 +155,77 @@ public sealed class DiagramCanvas : Control
         Diagram.PanY = (Bounds.Height - contentH * Diagram.Zoom) / 2 - minY * Diagram.Zoom;
         StatusChanged?.Invoke($"Fit to window ({Diagram.Zoom * 100:0}%)");
         InvalidateVisual();
+        ViewportChanged?.Invoke();
+    }
+
+    public void ExportToPng(string filePath, double scale = 2.0)
+    {
+        using var rtb = RenderDiagramBitmap(scale, out _);
+        rtb.Save(filePath);
+    }
+
+    public void ExportToPdf(string filePath, double scale = 2.0)
+    {
+        using var rtb = RenderDiagramBitmap(scale, out var logicalSize);
+        var w = rtb.PixelSize.Width;
+        var h = rtb.PixelSize.Height;
+        var stride = w * 4;
+        var pixels = new byte[stride * h];
+        var handle = GCHandle.Alloc(pixels, GCHandleType.Pinned);
+        try
+        {
+            rtb.CopyPixels(new PixelRect(0, 0, w, h), handle.AddrOfPinnedObject(), pixels.Length, stride);
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        if (rtb.Format == PixelFormats.Bgra8888)
+        {
+            for (int i = 0; i < pixels.Length; i += 4)
+                (pixels[i], pixels[i + 2]) = (pixels[i + 2], pixels[i]);
+        }
+
+        PdfImageWriter.SaveRgbaAsPdf(filePath, pixels, w, h, stride, logicalSize.Width, logicalSize.Height);
+    }
+
+    private RenderTargetBitmap RenderDiagramBitmap(double scale, out Size logicalSize)
+    {
+        const double pad = 35;
+        Rect contentBounds;
+        if (Diagram is null || Diagram.Nodes.Count == 0)
+        {
+            contentBounds = new Rect(0, 0, 800, 500);
+        }
+        else
+        {
+            var minX = Diagram.Nodes.Min(n => n.X) - pad;
+            var minY = Diagram.Nodes.Min(n => n.Y) - pad;
+            var maxX = Diagram.Nodes.Max(n => n.X + n.Width) + pad;
+            var maxY = Diagram.Nodes.Max(n => n.Y + n.Height) + pad;
+            contentBounds = new Rect(minX, minY, Math.Max(300, maxX - minX), Math.Max(200, maxY - minY));
+        }
+
+        logicalSize = contentBounds.Size;
+        var pxW = Math.Clamp((int)Math.Ceiling(contentBounds.Width * scale), 1, 8192);
+        var pxH = Math.Clamp((int)Math.Ceiling(contentBounds.Height * scale), 1, 8192);
+        var rtb = new RenderTargetBitmap(new PixelSize(pxW, pxH), new Vector(96 * scale, 96 * scale));
+
+        using var ctx = rtb.CreateDrawingContext();
+        ctx.FillRectangle(Brushes.White, new Rect(0, 0, contentBounds.Width, contentBounds.Height));
+        if (Project is not null && Diagram is not null)
+        {
+            using (ctx.PushTransform(Matrix.CreateTranslation(-contentBounds.X, -contentBounds.Y)))
+            {
+                foreach (var node in Diagram.Nodes.OrderBy(n => n.ZIndex))
+                    DrawNode(ctx, node, isExport: true);
+                foreach (var edge in Diagram.Edges)
+                    DrawEdge(ctx, edge, isExport: true);
+            }
+        }
+
+        return rtb;
     }
 
     public void AlignSelected(AlignmentKind kind)
@@ -219,10 +310,10 @@ public sealed class DiagramCanvas : Control
         using (context.PushTransform(Matrix.CreateScale(Diagram.Zoom, Diagram.Zoom)))
         {
             foreach (var node in Diagram.Nodes.OrderBy(n => n.ZIndex))
-                DrawNode(context, node);
+                DrawNode(context, node, isExport: false);
 
             foreach (var edge in Diagram.Edges)
-                DrawEdge(context, edge);
+                DrawEdge(context, edge, isExport: false);
 
             if (_linkSourceNode is not null)
             {
@@ -258,7 +349,7 @@ public sealed class DiagramCanvas : Control
             context.DrawLine(pen, new Point(0, y), new Point(Bounds.Width, y));
     }
 
-    private void DrawNode(DrawingContext context, DiagramNode node)
+    private void DrawNode(DrawingContext context, DiagramNode node, bool isExport)
     {
         var elem = Project!.FindElement(node.ElementId);
         var rect = new Rect(node.X, node.Y, node.Width, node.Height);
@@ -341,7 +432,7 @@ public sealed class DiagramCanvas : Control
                 break;
         }
 
-        if (_selectedNodes.Contains(node))
+        if (!isExport && _selectedNodes.Contains(node))
         {
             var isPrimary = SelectedNode == node;
             var selPen = new Pen(isPrimary ? Brushes.DodgerBlue : Brushes.SteelBlue, 1.5, DashStyle.Dash);
@@ -519,14 +610,14 @@ public sealed class DiagramCanvas : Control
         }
     }
 
-    private void DrawEdge(DrawingContext context, DiagramEdge edge)
+    private void DrawEdge(DrawingContext context, DiagramEdge edge, bool isExport)
     {
         var pts = GetEdgePoints(edge);
         if (pts.Count < 2) return;
 
         var rel = Project!.FindRelation(edge.RelationId);
         var relType = rel?.RelationType ?? "uml:Association";
-        var isSelected = SelectedEdge == edge;
+        var isSelected = !isExport && SelectedEdge == edge;
 
         bool dashed = edge.Style.IsDashed || relType is
             "uml:Realization" or "uml:Dependency" or "uml:ReturnMessage";
@@ -868,6 +959,7 @@ public sealed class DiagramCanvas : Control
             Diagram.PanY += screenPos.Y - _lastPanScreen.Y;
             _lastPanScreen = screenPos;
             InvalidateVisual();
+            ViewportChanged?.Invoke();
             return;
         }
 
@@ -896,6 +988,7 @@ public sealed class DiagramCanvas : Control
                 node.Y = Snap(orig.Y + dy);
             }
             InvalidateVisual();
+            ViewportChanged?.Invoke();
         }
         else if (_resizingNode is not null)
         {
@@ -904,6 +997,7 @@ public sealed class DiagramCanvas : Control
             _resizingNode.Width = Math.Max(20, Snap(_origNodeSize.Width + dx));
             _resizingNode.Height = Math.Max(10, Snap(_origNodeSize.Height + dy));
             InvalidateVisual();
+            ViewportChanged?.Invoke();
         }
         else if (_linkSourceNode is not null)
         {
@@ -919,6 +1013,7 @@ public sealed class DiagramCanvas : Control
         {
             _isPanning = false;
             e.Pointer.Capture(null);
+            ViewportChanged?.Invoke();
         }
 
         if (_draggingBendpointEdge is not null && _origWaypoints is not null && CommandManager is not null)
@@ -1032,6 +1127,7 @@ public sealed class DiagramCanvas : Control
         _isPanning = false;
         _isMarqueeSelecting = false;
         InvalidateVisual();
+        ViewportChanged?.Invoke();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -1061,6 +1157,7 @@ public sealed class DiagramCanvas : Control
         }
 
         InvalidateVisual();
+        ViewportChanged?.Invoke();
     }
 
     private static (double W, double H) GetDefaultNodeSize(string elementType, string diagramType) => elementType switch
@@ -1127,10 +1224,10 @@ public sealed class DiagramCanvas : Control
         var dx = b.X - a.X;
         var dy = b.Y - a.Y;
         var lenSq = dx * dx + dy * dy;
-        if (lenSq < 0.0001) return Math.Sqrt(Math.Pow(p.X - a.X, 2) + Math.Pow(p.Y - a.Y, 2));
+        if (lenSq < 0.0001) return double.Hypot(p.X - a.X, p.Y - a.Y);
         var t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0, 1);
         var proj = new Point(a.X + t * dx, a.Y + t * dy);
-        return Math.Sqrt(Math.Pow(p.X - proj.X, 2) + Math.Pow(p.Y - proj.Y, 2));
+        return double.Hypot(p.X - proj.X, p.Y - proj.Y);
     }
 
     private DiagramNode? HitTestNode(Point world)

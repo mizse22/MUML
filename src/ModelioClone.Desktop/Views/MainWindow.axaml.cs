@@ -74,7 +74,11 @@ public partial class MainWindow : Window
         CanvasControl.SelectionChanged += OnCanvasSelectionChanged;
         CanvasControl.EdgeSelectionChanged += OnEdgeSelectionChanged;
         CanvasControl.ModelMutated += RefreshAllViews;
+        CanvasControl.ViewportChanged += () => MinimapControl.InvalidateVisual();
+        CanvasControl.SizeChanged += (_, _) => MinimapControl.InvalidateVisual();
         CanvasControl.StatusChanged += msg => StatusText.Text = msg;
+
+        MinimapControl.TargetCanvas = CanvasControl;
 
         TreeTypeFilterBox.ItemsSource = new[]
         {
@@ -83,17 +87,16 @@ public partial class MainWindow : Window
         };
         TreeTypeFilterBox.SelectedIndex = 0;
 
-        // Initialize UI control sources safely (may be null if not defined in XAML yet)
-        try { AttrVisBox.ItemsSource = VisibilityChoices; } catch { }
-        try { AttrVisBox.SelectedIndex = 1; } catch { }
-        try { OpVisBox.ItemsSource = VisibilityChoices; } catch { }
-        try { OpVisBox.SelectedIndex = 0; } catch { }
-        try { RelSrcVisBox.ItemsSource = VisibilityChoices; } catch { }
-        try { RelSrcVisBox.SelectedIndex = 0; } catch { }
-        try { RelDstVisBox.ItemsSource = VisibilityChoices; } catch { }
-        try { RelDstVisBox.SelectedIndex = 0; } catch { }
-        try { RelNavBox.ItemsSource = Enum.GetValues<NavigabilityKind>(); } catch { }
-        try { RelNavBox.SelectedIndex = 1; } catch { }
+        AttrVisBox.ItemsSource = VisibilityChoices;
+        AttrVisBox.SelectedIndex = 1;
+        OpVisBox.ItemsSource = VisibilityChoices;
+        OpVisBox.SelectedIndex = 0;
+        RelSrcVisBox.ItemsSource = VisibilityChoices;
+        RelSrcVisBox.SelectedIndex = 0;
+        RelDstVisBox.ItemsSource = VisibilityChoices;
+        RelDstVisBox.SelectedIndex = 0;
+        RelNavBox.ItemsSource = Enum.GetValues<NavigabilityKind>();
+        RelNavBox.SelectedIndex = 1;
 
         PythonCodeBox.Text = """
             classes = model.find_by_type("uml:Class")
@@ -119,6 +122,8 @@ public partial class MainWindow : Window
         CanvasControl.Project = _project;
         CanvasControl.Diagram = _activeDiagram;
         CanvasControl.ClearSelection(false);
+        MinimapControl.Project = _project;
+        MinimapControl.Diagram = _activeDiagram;
 
         BuildModulesPanel();
         RefreshDiagramTypesBox();
@@ -134,6 +139,7 @@ public partial class MainWindow : Window
         {
             _activeDiagram = _project.Diagrams.FirstOrDefault();
             CanvasControl.Diagram = _activeDiagram;
+            MinimapControl.Diagram = _activeDiagram;
             CanvasControl.ClearSelection(false);
             BuildPalette();
         }
@@ -168,6 +174,10 @@ public partial class MainWindow : Window
         CanvasControl.Project = _project;
         CanvasControl.Diagram = _activeDiagram;
         CanvasControl.InvalidateVisual();
+
+        MinimapControl.Project = _project;
+        MinimapControl.Diagram = _activeDiagram;
+        MinimapControl.InvalidateVisual();
 
         RefreshInspector();
         UpdateUndoRedoUi();
@@ -228,6 +238,7 @@ public partial class MainWindow : Window
 
     private void UpdateViewMenuHeaders()
     {
+        ViewMinimapMenuItem.Header = (MinimapContainer.IsVisible ? "✓ " : "   ") + "Outline / Minimap";
         ViewQueryMenuItem.Header = (QueryTab.IsVisible ? "✓ " : "   ") + "Visual Query (6.2)";
         ViewPythonMenuItem.Header = (PythonTab.IsVisible ? "✓ " : "   ") + "Python Console";
         ViewModulesMenuItem.Header = (ModulesTab.IsVisible ? "✓ " : "   ") + "Modules Panel";
@@ -316,37 +327,58 @@ public partial class MainWindow : Window
 
     private void RefreshInspector()
     {
-        try
+        if (_selectedEdge is not null)
         {
-            if (_selectedElement is not null)
+            var rel = _project.FindRelation(_selectedEdge.RelationId);
+            if (rel is not null)
             {
-                var prevAttrIdx = AttributesList.SelectedIndex;
-                var prevOpIdx = OperationsList.SelectedIndex;
-
-                PropNameBox.Text = _selectedElement.Name;
-                PropTypeBox.SelectedItem = _selectedElement.ElementType;
-                PropStereoBox.Text = _selectedElement.Stereotype;
-                PropAbstractCheck.IsChecked = _selectedElement.IsAbstract;
-                PropDocBox.Text = _selectedElement.Documentation;
-                AttributesList.ItemsSource = _selectedElement.Attributes.Select(a => a.FormatSignature()).ToList();
-                OperationsList.ItemsSource = _selectedElement.Operations.Select(o => o.FormatSignature()).ToList();
-
-                if (prevAttrIdx >= 0 && prevAttrIdx < _selectedElement.Attributes.Count)
-                    AttributesList.SelectedIndex = prevAttrIdx;
-                if (prevOpIdx >= 0 && prevOpIdx < _selectedElement.Operations.Count)
-                    OperationsList.SelectedIndex = prevOpIdx;
-            }
-
-            if (_selectedNode is not null)
-            {
-                SymFillBox.Text = _selectedNode.Style.FillColor;
-                SymStrokeBox.Text = _selectedNode.Style.StrokeColor;
-                SymFontSizeBox.Text = _selectedNode.Style.FontSize.ToString("0.#");
-                SymShowAttrCheck.IsChecked = _selectedNode.Style.ShowAttributes;
-                SymShowOpsCheck.IsChecked = _selectedNode.Style.ShowOperations;
+                ElementPropertiesPanel.IsVisible = false;
+                RelationPropertiesPanel.IsVisible = true;
+                RelTypeLabel.Text = rel.RelationType;
+                RelNameBox.Text = rel.Name;
+                RelStereoBox.Text = rel.Stereotype;
+                RelNavBox.SelectedItem = rel.Navigability;
+                RelSrcVisBox.SelectedIndex = VisibilityToIndex(rel.SourceVisibility);
+                RelSrcRoleBox.Text = rel.SourceRole;
+                RelSrcMultBox.Text = rel.SourceMultiplicity;
+                RelDstVisBox.SelectedIndex = VisibilityToIndex(rel.TargetVisibility);
+                RelDstRoleBox.Text = rel.TargetRole;
+                RelDstMultBox.Text = rel.TargetMultiplicity;
+                RelOrthogonalCheck.IsChecked = _selectedEdge.IsOrthogonal;
+                return;
             }
         }
-        catch { }
+
+        ElementPropertiesPanel.IsVisible = true;
+        RelationPropertiesPanel.IsVisible = false;
+
+        if (_selectedElement is not null)
+        {
+            var prevAttrIdx = AttributesList.SelectedIndex;
+            var prevOpIdx = OperationsList.SelectedIndex;
+
+            PropNameBox.Text = _selectedElement.Name;
+            PropTypeBox.SelectedItem = _selectedElement.ElementType;
+            PropStereoBox.Text = _selectedElement.Stereotype;
+            PropAbstractCheck.IsChecked = _selectedElement.IsAbstract;
+            PropDocBox.Text = _selectedElement.Documentation;
+            AttributesList.ItemsSource = _selectedElement.Attributes.Select(a => a.FormatSignature()).ToList();
+            OperationsList.ItemsSource = _selectedElement.Operations.Select(o => o.FormatSignature()).ToList();
+
+            if (prevAttrIdx >= 0 && prevAttrIdx < _selectedElement.Attributes.Count)
+                AttributesList.SelectedIndex = prevAttrIdx;
+            if (prevOpIdx >= 0 && prevOpIdx < _selectedElement.Operations.Count)
+                OperationsList.SelectedIndex = prevOpIdx;
+        }
+
+        if (_selectedNode is not null)
+        {
+            SymFillBox.Text = _selectedNode.Style.FillColor;
+            SymStrokeBox.Text = _selectedNode.Style.StrokeColor;
+            SymFontSizeBox.Text = _selectedNode.Style.FontSize.ToString("0.#");
+            SymShowAttrCheck.IsChecked = _selectedNode.Style.ShowAttributes;
+            SymShowOpsCheck.IsChecked = _selectedNode.Style.ShowOperations;
+        }
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -434,11 +466,11 @@ public partial class MainWindow : Window
         if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
 
         var attr = _selectedElement.Attributes[idx];
-        try { AttrVisBox.SelectedIndex = VisibilityToIndex(attr.Visibility); } catch { }
-        try { AttrNameBox.Text = attr.Name; } catch { }
-        try { AttrTypeBox.Text = attr.TypeName; } catch { }
-        try { AttrMultBox.Text = attr.Multiplicity; } catch { }
-        try { AttrStaticCheck.IsChecked = attr.IsStatic; } catch { }
+        AttrVisBox.SelectedIndex = VisibilityToIndex(attr.Visibility);
+        AttrNameBox.Text = attr.Name;
+        AttrTypeBox.Text = attr.TypeName;
+        AttrMultBox.Text = attr.Multiplicity;
+        AttrStaticCheck.IsChecked = attr.IsStatic;
     }
 
     private void OnOperationSelected(object? sender, SelectionChangedEventArgs e)
@@ -448,126 +480,94 @@ public partial class MainWindow : Window
         if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
 
         var op = _selectedElement.Operations[idx];
-        try { OpVisBox.SelectedIndex = VisibilityToIndex(op.Visibility); } catch { }
-        try { OpNameBox.Text = op.Name; } catch { }
-        try { OpRetBox.Text = op.ReturnType; } catch { }
-        try { OpParamsBox.Text = op.FormatParameters(); } catch { }
-        try { OpStaticCheck.IsChecked = op.IsStatic; } catch { }
-        try { OpAbstractCheck.IsChecked = op.IsAbstract; } catch { }
+        OpVisBox.SelectedIndex = VisibilityToIndex(op.Visibility);
+        OpNameBox.Text = op.Name;
+        OpRetBox.Text = op.ReturnType;
+        OpParamsBox.Text = op.FormatParameters();
+        OpStaticCheck.IsChecked = op.IsStatic;
+        OpAbstractCheck.IsChecked = op.IsAbstract;
     }
 
     private void OnAddAttributeClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null) return;
-        try
+        if (_selectedElement is null || string.IsNullOrWhiteSpace(AttrNameBox.Text)) return;
+        var attr = new ModelAttribute
         {
-            var attrName = AttrNameBox?.Text ?? "";
-            if (string.IsNullOrWhiteSpace(attrName)) return;
-            var attr = new ModelAttribute
-            {
-                Name = attrName.Trim(),
-                TypeName = string.IsNullOrWhiteSpace(AttrTypeBox?.Text) ? "string" : AttrTypeBox.Text.Trim(),
-                Visibility = IndexToVisibility(AttrVisBox?.SelectedIndex ?? 1),
-                Multiplicity = AttrMultBox?.Text?.Trim() ?? string.Empty,
-                IsStatic = AttrStaticCheck?.IsChecked == true
-            };
-            _commands.Execute(new AddAttributeCommand(_selectedElement, attr));
-            if (AttrNameBox is not null) AttrNameBox.Text = string.Empty;
-            if (AttrMultBox is not null) AttrMultBox.Text = string.Empty;
-        }
-        catch { }
+            Name = AttrNameBox.Text.Trim(),
+            TypeName = string.IsNullOrWhiteSpace(AttrTypeBox.Text) ? "string" : AttrTypeBox.Text.Trim(),
+            Visibility = IndexToVisibility(AttrVisBox.SelectedIndex),
+            Multiplicity = AttrMultBox.Text?.Trim() ?? string.Empty,
+            IsStatic = AttrStaticCheck.IsChecked == true
+        };
+        _commands.Execute(new AddAttributeCommand(_selectedElement, attr));
+        AttrNameBox.Text = string.Empty;
+        AttrMultBox.Text = string.Empty;
     }
 
     private void OnUpdateAttributeClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedElement is null) return;
-        try
-        {
-            var idx = AttributesList.SelectedIndex;
-            if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
-            var attrName = AttrNameBox?.Text ?? "";
-            if (string.IsNullOrWhiteSpace(attrName)) return;
+        var idx = AttributesList.SelectedIndex;
+        if (idx < 0 || idx >= _selectedElement.Attributes.Count || string.IsNullOrWhiteSpace(AttrNameBox.Text)) return;
 
-            var target = _selectedElement.Attributes[idx];
-            _commands.Execute(new UpdateAttributeCommand(
-                target,
-                attrName.Trim(),
-                string.IsNullOrWhiteSpace(AttrTypeBox?.Text) ? "string" : AttrTypeBox.Text.Trim(),
-                IndexToVisibility(AttrVisBox?.SelectedIndex ?? 1),
-                AttrMultBox?.Text?.Trim() ?? string.Empty,
-                AttrStaticCheck?.IsChecked == true));
-        }
-        catch { }
+        var target = _selectedElement.Attributes[idx];
+        _commands.Execute(new UpdateAttributeCommand(
+            target,
+            AttrNameBox.Text.Trim(),
+            string.IsNullOrWhiteSpace(AttrTypeBox.Text) ? "string" : AttrTypeBox.Text.Trim(),
+            IndexToVisibility(AttrVisBox.SelectedIndex),
+            AttrMultBox.Text?.Trim() ?? string.Empty,
+            AttrStaticCheck.IsChecked == true));
     }
 
     private void OnRemoveAttributeClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedElement is null) return;
-        try
-        {
-            var idx = AttributesList.SelectedIndex;
-            if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
-            _commands.Execute(new RemoveAttributeCommand(_selectedElement, _selectedElement.Attributes[idx]));
-        }
-        catch { }
+        var idx = AttributesList.SelectedIndex;
+        if (idx < 0 || idx >= _selectedElement.Attributes.Count) return;
+        _commands.Execute(new RemoveAttributeCommand(_selectedElement, _selectedElement.Attributes[idx]));
     }
 
     private void OnAddOperationClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null) return;
-        try
+        if (_selectedElement is null || string.IsNullOrWhiteSpace(OpNameBox.Text)) return;
+        var op = new ModelOperation
         {
-            var opName = OpNameBox?.Text ?? "";
-            if (string.IsNullOrWhiteSpace(opName)) return;
-            var op = new ModelOperation
-            {
-                Name = opName.Trim(),
-                ReturnType = string.IsNullOrWhiteSpace(OpRetBox?.Text) ? "void" : OpRetBox.Text.Trim(),
-                Visibility = IndexToVisibility(OpVisBox?.SelectedIndex ?? 0),
-                Parameters = ModelOperation.ParseParameters(OpParamsBox?.Text ?? ""),
-                IsStatic = OpStaticCheck?.IsChecked == true,
-                IsAbstract = OpAbstractCheck?.IsChecked == true
-            };
-            _commands.Execute(new AddOperationCommand(_selectedElement, op));
-            if (OpNameBox is not null) OpNameBox.Text = string.Empty;
-            if (OpParamsBox is not null) OpParamsBox.Text = string.Empty;
-        }
-        catch { }
+            Name = OpNameBox.Text.Trim(),
+            ReturnType = string.IsNullOrWhiteSpace(OpRetBox.Text) ? "void" : OpRetBox.Text.Trim(),
+            Visibility = IndexToVisibility(OpVisBox.SelectedIndex),
+            Parameters = ModelOperation.ParseParameters(OpParamsBox.Text),
+            IsStatic = OpStaticCheck.IsChecked == true,
+            IsAbstract = OpAbstractCheck.IsChecked == true
+        };
+        _commands.Execute(new AddOperationCommand(_selectedElement, op));
+        OpNameBox.Text = string.Empty;
+        OpParamsBox.Text = string.Empty;
     }
 
     private void OnUpdateOperationClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedElement is null) return;
-        try
-        {
-            var idx = OperationsList.SelectedIndex;
-            if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
-            var opName = OpNameBox?.Text ?? "";
-            if (string.IsNullOrWhiteSpace(opName)) return;
+        var idx = OperationsList.SelectedIndex;
+        if (idx < 0 || idx >= _selectedElement.Operations.Count || string.IsNullOrWhiteSpace(OpNameBox.Text)) return;
 
-            var target = _selectedElement.Operations[idx];
-            _commands.Execute(new UpdateOperationCommand(
-                target,
-                opName.Trim(),
-                string.IsNullOrWhiteSpace(OpRetBox?.Text) ? "void" : OpRetBox.Text.Trim(),
-                IndexToVisibility(OpVisBox?.SelectedIndex ?? 0),
-                ModelOperation.ParseParameters(OpParamsBox?.Text ?? ""),
-                OpStaticCheck?.IsChecked == true,
-                OpAbstractCheck?.IsChecked == true));
-        }
-        catch { }
+        var target = _selectedElement.Operations[idx];
+        _commands.Execute(new UpdateOperationCommand(
+            target,
+            OpNameBox.Text.Trim(),
+            string.IsNullOrWhiteSpace(OpRetBox.Text) ? "void" : OpRetBox.Text.Trim(),
+            IndexToVisibility(OpVisBox.SelectedIndex),
+            ModelOperation.ParseParameters(OpParamsBox.Text),
+            OpStaticCheck.IsChecked == true,
+            OpAbstractCheck.IsChecked == true));
     }
 
     private void OnRemoveOperationClick(object? sender, RoutedEventArgs e)
     {
         if (_selectedElement is null) return;
-        try
-        {
-            var idx = OperationsList.SelectedIndex;
-            if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
-            _commands.Execute(new RemoveOperationCommand(_selectedElement, _selectedElement.Operations[idx]));
-        }
-        catch { }
+        var idx = OperationsList.SelectedIndex;
+        if (idx < 0 || idx >= _selectedElement.Operations.Count) return;
+        _commands.Execute(new RemoveOperationCommand(_selectedElement, _selectedElement.Operations[idx]));
     }
 
     private void OnApplyRelationClick(object? sender, RoutedEventArgs e)
@@ -642,10 +642,12 @@ public partial class MainWindow : Window
             _activeDiagram = _project.Diagrams[idx];
             _selectedEdge = null;
             CanvasControl.Diagram = _activeDiagram;
+            MinimapControl.Diagram = _activeDiagram;
             CanvasControl.ClearSelection(false);
             BuildPalette();
             RefreshInspector();
             CanvasControl.InvalidateVisual();
+            MinimapControl.InvalidateVisual();
         }
     }
 
@@ -789,7 +791,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var ids = CanvasControl.SelectedNodes.Count > 0
+        List<Guid> ids = CanvasControl.SelectedNodes.Count > 0
             ? CanvasControl.SelectedNodes.Select(n => n.ElementId).Distinct().ToList()
             : _selectedElement is not null ? [_selectedElement.Id] : [];
 
@@ -952,6 +954,17 @@ public partial class MainWindow : Window
         _activeDiagram.PanX = 0;
         _activeDiagram.PanY = 0;
         CanvasControl.InvalidateVisual();
+        MinimapControl.InvalidateVisual();
+    }
+
+    private void OnToggleMinimapViewClick(object? sender, RoutedEventArgs e)
+    {
+        var show = !MinimapContainer.IsVisible;
+        MinimapContainer.IsVisible = show;
+        MinimapSplitter.IsVisible = show;
+        LeftSplitGrid.RowDefinitions[1].Height = show ? new GridLength(4) : new GridLength(0);
+        LeftSplitGrid.RowDefinitions[2].Height = show ? new GridLength(165) : new GridLength(0);
+        UpdateViewMenuHeaders();
     }
 
     private void OnToggleQueryViewClick(object? sender, RoutedEventArgs e)
@@ -1004,12 +1017,15 @@ public partial class MainWindow : Window
         {
             _activeDiagram = hostDiagram;
             CanvasControl.Diagram = _activeDiagram;
+            MinimapControl.Diagram = _activeDiagram;
             BuildPalette();
             DiagramsList.SelectedIndex = _project.Diagrams.IndexOf(_activeDiagram);
         }
 
         CanvasControl.SelectByElementId(elementId, raiseEvent: false);
+        CanvasControl.CenterOnElement(elementId);
         _selectedNode = CanvasControl.SelectedNode;
+        MinimapControl.InvalidateVisual();
         RefreshInspector();
     }
 
@@ -1100,6 +1116,60 @@ public partial class MainWindow : Window
         catch (Exception ex) { StatusText.Text = $"Open failed: {ex.Message}"; }
     }
 
+    private async void OnExportPngClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeDiagram is null) return;
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Diagram as PNG",
+                SuggestedFileName = $"{_activeDiagram.Name}.png",
+                FileTypeChoices = [new FilePickerFileType("PNG Image") { Patterns = ["*.png"] }]
+            });
+            if (file is null) return;
+            CanvasControl.ExportToPng(file.Path.LocalPath);
+            StatusText.Text = $"Exported PNG: {file.Path.LocalPath}";
+        }
+        catch (Exception ex) { StatusText.Text = $"PNG export failed: {ex.Message}"; }
+    }
+
+    private async void OnExportSvgClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeDiagram is null) return;
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Diagram as SVG",
+                SuggestedFileName = $"{_activeDiagram.Name}.svg",
+                FileTypeChoices = [new FilePickerFileType("SVG Vector Image") { Patterns = ["*.svg"] }]
+            });
+            if (file is null) return;
+            _htmlPublisher.ExportDiagramSvg(_project, _activeDiagram, file.Path.LocalPath);
+            StatusText.Text = $"Exported SVG: {file.Path.LocalPath}";
+        }
+        catch (Exception ex) { StatusText.Text = $"SVG export failed: {ex.Message}"; }
+    }
+
+    private async void OnExportPdfClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeDiagram is null) return;
+        try
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export Diagram as PDF",
+                SuggestedFileName = $"{_activeDiagram.Name}.pdf",
+                FileTypeChoices = [new FilePickerFileType("PDF Document") { Patterns = ["*.pdf"] }]
+            });
+            if (file is null) return;
+            CanvasControl.ExportToPdf(file.Path.LocalPath);
+            StatusText.Text = $"Exported PDF: {file.Path.LocalPath}";
+        }
+        catch (Exception ex) { StatusText.Text = $"PDF export failed: {ex.Message}"; }
+    }
+
     private async void OnExportXmiClick(object? sender, RoutedEventArgs e)
     {
         try
@@ -1128,9 +1198,58 @@ public partial class MainWindow : Window
                 FileTypeFilter = [new FilePickerFileType("XMI") { Patterns = ["*.xmi", "*.xml"] }]
             });
             if (files.Count == 0) return;
-            LoadProject(_xmiService.Import(files[0].Path.LocalPath));
+            var imported = _xmiService.Import(files[0].Path.LocalPath);
+            if (imported.Diagrams.Count == 0)
+            {
+                var diag = BuildAutoDiagramForImportedModel(imported);
+                if (diag.Nodes.Count > 0)
+                    imported.Diagrams.Add(diag);
+            }
+            LoadProject(imported);
         }
         catch (Exception ex) { StatusText.Text = $"XMI import failed: {ex.Message}"; }
+    }
+
+    private Diagram BuildAutoDiagramForImportedModel(ProjectModel project)
+    {
+        var diag = new Diagram
+        {
+            Name = "Imported Class Diagram",
+            DiagramType = "uml:ClassDiagram",
+            OwnerElementId = project.RootPackage.Id
+        };
+
+        var nodeMap = new Dictionary<Guid, DiagramNode>();
+        foreach (var elem in project.GetAllElements().Where(e => e.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum"))
+        {
+            var node = new DiagramNode
+            {
+                ElementId = elem.Id,
+                Width = 200,
+                Height = Math.Max(90, 50 + (elem.Attributes.Count + elem.Operations.Count) * 16),
+                Style = _registry.GetDefaultStyle(elem.ElementType)
+            };
+            diag.Nodes.Add(node);
+            nodeMap[elem.Id] = node;
+        }
+
+        foreach (var rel in project.Relations)
+        {
+            if (nodeMap.TryGetValue(rel.SourceId, out var src) && nodeMap.TryGetValue(rel.TargetId, out var dst))
+            {
+                diag.Edges.Add(new DiagramEdge
+                {
+                    RelationId = rel.Id,
+                    SourceNodeId = src.Id,
+                    TargetNodeId = dst.Id
+                });
+            }
+        }
+
+        if (diag.Nodes.Count > 0)
+            _layoutService.CreateLayoutCommand(diag, LayoutMode.HierarchicalTree).Execute();
+
+        return diag;
     }
 
     private async void OnGenerateJavaClick(object? sender, RoutedEventArgs e) =>

@@ -15,6 +15,10 @@
 				<Separator />
 				<MenuItem Header="Import XMI..." Click="OnImportXmiClick" />
 				<MenuItem Header="Export">
+					<MenuItem Header="Export Diagram as PNG..." Click="OnExportPngClick" />
+					<MenuItem Header="Export Diagram as SVG..." Click="OnExportSvgClick" />
+					<MenuItem Header="Export Diagram as PDF..." Click="OnExportPdfClick" />
+					<Separator />
 					<MenuItem Header="Export XMI..." Click="OnExportXmiClick" />
 					<MenuItem Header="Publish HTML Documentation..." Click="OnPublishHtmlClick" />
 					<Separator />
@@ -35,6 +39,7 @@
 			</MenuItem>
 
 			<MenuItem Header="_View">
+				<MenuItem x:Name="ViewMinimapMenuItem" Header="Outline / Minimap" Click="OnToggleMinimapViewClick" />
 				<MenuItem x:Name="ViewQueryMenuItem" Header="Visual Query (6.2)" Click="OnToggleQueryViewClick" />
 				<MenuItem x:Name="ViewPythonMenuItem" Header="Python Console" Click="OnTogglePythonViewClick" />
 				<MenuItem x:Name="ViewModulesMenuItem" Header="Modules Panel" Click="OnToggleModulesViewClick" />
@@ -111,49 +116,62 @@
 			</DockPanel>
 		</Border>
 
-		<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,210">
+		<Grid x:Name="MainVerticalGrid" RowDefinitions="*,4,200">
 			<Grid x:Name="WorkspaceGrid" Grid.Row="0" ColumnDefinitions="260,4,*,4,310">
 
-				<TabControl x:Name="LeftPane" Grid.Column="0" Background="#F8FAFC">
-					<TabItem Header="Model">
-						<DockPanel Margin="4">
-							<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
-								<TextBox x:Name="TreeSearchBox" Watermark="Search model..." FontSize="12"
-										 TextChanged="OnTreeSearchTextChanged" />
-								<ComboBox x:Name="TreeTypeFilterBox" HorizontalAlignment="Stretch" FontSize="12"
-										  SelectionChanged="OnTreeTypeFilterChanged" />
-							</StackPanel>
-							<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged">
-								<TreeView.ContextMenu>
-									<ContextMenu>
-										<MenuItem Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
-										<Separator />
-										<MenuItem Header="Clone Element" Click="OnCloneElementClick" />
-										<MenuItem Header="Create Sibling" Click="OnSiblingElementClick" />
-										<Separator />
-										<MenuItem Header="Delete from Model" Click="OnDeleteElementClick" />
-									</ContextMenu>
-								</TreeView.ContextMenu>
-								<TreeView.ItemTemplate>
-									<TreeDataTemplate DataType="local:ModelTreeNode" ItemsSource="{Binding Children}">
-										<StackPanel Orientation="Horizontal" Spacing="6">
-											<TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
-											<TextBlock Text="{Binding ElementType}" Foreground="#64748B" FontSize="11" />
-										</StackPanel>
-									</TreeDataTemplate>
-								</TreeView.ItemTemplate>
-							</TreeView>
+				<Grid x:Name="LeftSplitGrid" Grid.Column="0" RowDefinitions="*,4,165" Background="#F8FAFC">
+					<TabControl x:Name="LeftPane" Grid.Row="0" Background="#F8FAFC">
+						<TabItem Header="Model">
+							<DockPanel Margin="4">
+								<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,6">
+									<TextBox x:Name="TreeSearchBox" Watermark="Search model..." FontSize="12"
+											 TextChanged="OnTreeSearchTextChanged" />
+									<ComboBox x:Name="TreeTypeFilterBox" HorizontalAlignment="Stretch" FontSize="12"
+											  SelectionChanged="OnTreeTypeFilterChanged" />
+								</StackPanel>
+								<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged">
+									<TreeView.ContextMenu>
+										<ContextMenu>
+											<MenuItem Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
+											<Separator />
+											<MenuItem Header="Clone Element" Click="OnCloneElementClick" />
+											<MenuItem Header="Create Sibling" Click="OnSiblingElementClick" />
+											<Separator />
+											<MenuItem Header="Delete from Model" Click="OnDeleteElementClick" />
+										</ContextMenu>
+									</TreeView.ContextMenu>
+									<TreeView.ItemTemplate>
+										<TreeDataTemplate DataType="local:ModelTreeNode" ItemsSource="{Binding Children}">
+											<StackPanel Orientation="Horizontal" Spacing="6">
+												<TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12" />
+												<TextBlock Text="{Binding ElementType}" Foreground="#64748B" FontSize="11" />
+											</StackPanel>
+										</TreeDataTemplate>
+									</TreeView.ItemTemplate>
+								</TreeView>
+							</DockPanel>
+						</TabItem>
+
+						<TabItem Header="Diagrams">
+							<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected" />
+						</TabItem>
+
+						<TabItem x:Name="ModulesTab" Header="Modules" IsVisible="False">
+							<StackPanel x:Name="ModulesPanel" Margin="8" Spacing="8" />
+						</TabItem>
+					</TabControl>
+
+					<GridSplitter x:Name="MinimapSplitter" Grid.Row="1" Height="4" Background="#CBD5E1" ResizeDirection="Rows" />
+
+					<Border x:Name="MinimapContainer" Grid.Row="2" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Background="#F8FAFC">
+						<DockPanel>
+							<Border DockPanel.Dock="Top" Background="#E2E8F0" Padding="8,3">
+								<TextBlock Text="Outline / Minimap" FontSize="11" FontWeight="SemiBold" Foreground="#334155" />
+							</Border>
+							<controls:DiagramMinimap x:Name="MinimapControl" />
 						</DockPanel>
-					</TabItem>
-
-					<TabItem Header="Diagrams">
-						<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected" />
-					</TabItem>
-
-					<TabItem x:Name="ModulesTab" Header="Modules" IsVisible="False">
-						<StackPanel x:Name="ModulesPanel" Margin="8" Spacing="8" />
-					</TabItem>
-				</TabControl>
+					</Border>
+				</Grid>
 
 				<GridSplitter Grid.Column="1" Width="4" Background="#CBD5E1" ResizeDirection="Columns" />
 
