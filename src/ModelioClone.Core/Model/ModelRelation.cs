@@ -24,4 +24,12 @@ public sealed class ModelRelation
     public NavigabilityKind Navigability { get; set; } = NavigabilityKind.SourceToTarget;
     public string Stereotype { get; set; } = string.Empty;
     public Dictionary<string, string> Properties { get; set; } = [];
+    public string Guard { get; set; } = string.Empty;
+    public string Weight { get; set; } = "1";
+    public string Argument { get; set; } = string.Empty;
+    public string ReceivedEvent { get; set; } = string.Empty;
+    public string ActionExpression { get; set; } = string.Empty;
+    public string SentSignal { get; set; } = string.Empty;
+    public string PostCondition { get; set; } = string.Empty;
+    public string Documentation { get; set; } = string.Empty;
 }

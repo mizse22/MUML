@@ -80,6 +80,7 @@ public sealed class DiagramCanvas : Control
     public event Action<DiagramNode?, IReadOnlyCollection<DiagramNode>>? SelectionChanged;
     public event Action<DiagramEdge?>? EdgeSelectionChanged;
     public event Action<DiagramNode, ModelElement?, Rect?>? NodeRenameRequested;
+    public event Action<DiagramEdge>? EdgeEditRequested;
     public event Action<PaletteItem?>? ActiveToolChanged;
     public event Action? ModelMutated;
     public event Action? ViewportChanged;
@@ -754,6 +755,70 @@ public sealed class DiagramCanvas : Control
     private static bool IsSequenceMessage(string relType) =>
         relType is "uml:Message" or "uml:AsyncMessage" or "uml:ReturnMessage" or "uml:CreateMessage" or "uml:DestroyMessage" or "uml:SelfMessage";
 
+    private static string FormatGuard(string guard)
+    {
+        var g = guard.Trim();
+        if (string.IsNullOrEmpty(g)) return string.Empty;
+        return g.StartsWith('[') && g.EndsWith(']') ? g : $"[{g}]";
+    }
+
+    private static string FormatRelationCenterLabel(ModelRelation? rel)
+    {
+        if (rel is null) return string.Empty;
+
+        if (IsSequenceMessage(rel.RelationType))
+        {
+            var call = !string.IsNullOrWhiteSpace(rel.Argument) && !rel.Name.Contains('(')
+                ? $"{rel.Name}({rel.Argument})"
+                : rel.Name;
+
+            if (rel.RelationType == "uml:CreateMessage")
+                return $"«create» {call}".Trim();
+
+            return !string.IsNullOrWhiteSpace(rel.Stereotype)
+                ? $"«{rel.Stereotype}» {call}".Trim()
+                : call;
+        }
+
+        if (rel.RelationType is "uml:ControlFlow" or "uml:ObjectFlow")
+        {
+            var guard = FormatGuard(rel.Guard);
+            if (!string.IsNullOrWhiteSpace(guard))
+            {
+                var showName = !string.IsNullOrWhiteSpace(rel.Name) &&
+                    !string.Equals(rel.Name, "ControlFlow", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(rel.Name, "ObjectFlow", StringComparison.OrdinalIgnoreCase);
+                return showName ? $"{rel.Name} {guard}" : guard;
+            }
+            return rel.Name;
+        }
+
+        if (rel.RelationType == "uml:Transition")
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(rel.ReceivedEvent))
+                parts.Add(rel.ReceivedEvent.Trim());
+            var guard = FormatGuard(rel.Guard);
+            if (!string.IsNullOrEmpty(guard))
+                parts.Add(guard);
+            if (!string.IsNullOrWhiteSpace(rel.ActionExpression))
+                parts.Add($"/ {rel.ActionExpression.Trim()}");
+            else if (!string.IsNullOrWhiteSpace(rel.SentSignal))
+                parts.Add($"/ ^{rel.SentSignal.Trim()}");
+
+            return parts.Count > 0 ? string.Join(" ", parts) : rel.Name;
+        }
+
+        return rel.RelationType switch
+        {
+            "uml:Include" => $"«include» {rel.Name}".Trim(),
+            "uml:Extend" => $"«extend» {rel.Name}".Trim(),
+            _ => !string.IsNullOrWhiteSpace(rel.Stereotype)
+                ? $"«{rel.Stereotype}» {rel.Name}".Trim()
+                : rel.Name
+        };
+    }
+
     private List<Point> GetEdgePoints(DiagramEdge edge)
     {
         var src = Diagram?.Nodes.FirstOrDefault(n => n.Id == edge.SourceNodeId);
@@ -892,16 +957,7 @@ public sealed class DiagramCanvas : Control
             DrawOpenArrow(context, dstFrom, dstTo, pen);
         }
 
-        var centerLabel = relType switch
-        {
-            "uml:CreateMessage" => $"«create» {rel?.Name}".Trim(),
-            "uml:Include" => $"«include» {rel?.Name}".Trim(),
-            "uml:Extend" => $"«extend» {rel?.Name}".Trim(),
-            _ => !string.IsNullOrWhiteSpace(rel?.Stereotype)
-                ? $"«{rel.Stereotype}» {rel.Name}".Trim()
-                : rel?.Name ?? string.Empty
-        };
-
+        var centerLabel = FormatRelationCenterLabel(rel);
         if (!string.IsNullOrWhiteSpace(centerLabel))
         {
             var midIdx = (pts.Count - 1) / 2;
@@ -943,20 +999,20 @@ public sealed class DiagramCanvas : Control
 
         var ux = dx / len;
         var uy = dy / len;
-        var basePos = new Point(anchor.X + ux * 20, anchor.Y + uy * 20);
+        var basePos = new Point(anchor.X + ux * 24, anchor.Y + uy * 24);
         var nx = -uy;
         var ny = ux;
 
         if (hasMult)
         {
             var ft = MakeText(multiplicity, Brushes.Black, 10.5, false, false);
-            ctx.DrawText(ft, new Point(basePos.X + nx * 12 - ft.Width / 2, basePos.Y + ny * 12 - ft.Height / 2));
+            ctx.DrawText(ft, new Point(basePos.X + nx * 13 - ft.Width / 2, basePos.Y + ny * 13 - ft.Height / 2));
         }
 
         if (hasRole)
         {
             var ft = MakeText($"{ModelAttribute.FormatVisibility(vis)} {role}", Brushes.Black, 10.5, false, false);
-            ctx.DrawText(ft, new Point(basePos.X - nx * 14 - ft.Width / 2, basePos.Y - ny * 14 - ft.Height / 2));
+            ctx.DrawText(ft, new Point(basePos.X - nx * 15 - ft.Width / 2, basePos.Y - ny * 15 - ft.Height / 2));
         }
     }
 
@@ -1172,15 +1228,22 @@ public sealed class DiagramCanvas : Control
 
                 if (e.ClickCount == 2)
                 {
-                    var newList = hitEdge.Waypoints.Select(p => p.Clone()).ToList();
-                    var insertAt = newList.Count == 0 ? 0 : Math.Clamp(segIdx, 0, newList.Count);
-                    newList.Insert(insertAt, new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y)));
-                    CommandManager.Execute(new UpdateEdgeRoutingCommand(hitEdge, hitEdge.IsOrthogonal, newList));
-                    StatusChanged?.Invoke("Added bendpoint (drag blue dot to reshape)");
+                    if (mods.HasFlag(KeyModifiers.Control))
+                    {
+                        var newList = hitEdge.Waypoints.Select(p => p.Clone()).ToList();
+                        var insertAt = newList.Count == 0 ? 0 : Math.Clamp(segIdx, 0, newList.Count);
+                        newList.Insert(insertAt, new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y)));
+                        CommandManager.Execute(new UpdateEdgeRoutingCommand(hitEdge, hitEdge.IsOrthogonal, newList));
+                        StatusChanged?.Invoke("Added bendpoint (drag blue dot to reshape)");
+                    }
+                    else
+                    {
+                        EdgeEditRequested?.Invoke(hitEdge);
+                    }
                 }
                 else
                 {
-                    StatusChanged?.Invoke("Link selected (double-click to add bendpoint)");
+                    StatusChanged?.Invoke("Link selected (double-click to edit, Ctrl+double-click for bendpoint)");
                 }
 
                 InvalidateVisual();
@@ -1327,7 +1390,7 @@ public sealed class DiagramCanvas : Control
 
         CommandManager!.Execute(new AddRelationCommand(Project!, rel, Diagram!, edge));
         SelectEdge(edge);
-        StatusChanged?.Invoke($"Linked with {tool.Label}");
+        StatusChanged?.Invoke($"Linked with {tool.Label} (double-click arrow to edit)");
         ModelMutated?.Invoke();
     }
 

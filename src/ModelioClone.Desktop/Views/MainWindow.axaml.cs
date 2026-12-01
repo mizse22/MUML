@@ -109,6 +109,7 @@ public partial class MainWindow : Window
         CanvasControl.SelectionChanged += OnCanvasSelectionChanged;
         CanvasControl.EdgeSelectionChanged += OnEdgeSelectionChanged;
         CanvasControl.NodeRenameRequested += OnNodeDoubleClicked;
+        CanvasControl.EdgeEditRequested += OnEdgeDoubleClicked;
         CanvasControl.ActiveToolChanged += UpdatePaletteHighlight;
         CanvasControl.ModelMutated += RefreshAllViews;
         CanvasControl.ViewportChanged += () => MinimapControl.InvalidateVisual();
@@ -313,9 +314,21 @@ public partial class MainWindow : Window
         BeginInlineRename(node, targetElement, targetScreenRect);
     }
 
+    private async void OnEdgeDoubleClicked(DiagramEdge edge) =>
+        await OpenRelationEditionAsync(edge);
+
     private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)
     {
         var dialog = new ElementEditionWindow(element, node, _commands, RefreshAllViews);
+        await dialog.ShowDialog(this);
+        RefreshAllViews();
+    }
+
+    private async Task OpenRelationEditionAsync(DiagramEdge edge)
+    {
+        var rel = _project.FindRelation(edge.RelationId);
+        if (rel is null) return;
+        var dialog = new RelationEditionWindow(_project, rel, edge, _commands, RefreshAllViews);
         await dialog.ShowDialog(this);
         RefreshAllViews();
     }
@@ -1198,7 +1211,7 @@ public partial class MainWindow : Window
             : $"Create tool '{item.Label}': click on canvas to place.";
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
+    protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
 
@@ -1217,6 +1230,13 @@ public partial class MainWindow : Window
 
         if (e.Source is TextBox)
             return;
+
+        if (e.Key is Key.F2 or Key.Enter && _selectedEdge is not null)
+        {
+            e.Handled = true;
+            await OpenRelationEditionAsync(_selectedEdge);
+            return;
+        }
 
         if (e.Key == Key.F2)
         {
@@ -1406,7 +1426,15 @@ public partial class MainWindow : Window
                     SourceMultiplicity = origRel.SourceMultiplicity,
                     TargetMultiplicity = origRel.TargetMultiplicity,
                     Navigability = origRel.Navigability,
-                    Stereotype = origRel.Stereotype
+                    Stereotype = origRel.Stereotype,
+                    Guard = origRel.Guard,
+                    Weight = origRel.Weight,
+                    Argument = origRel.Argument,
+                    ReceivedEvent = origRel.ReceivedEvent,
+                    ActionExpression = origRel.ActionExpression,
+                    SentSignal = origRel.SentSignal,
+                    PostCondition = origRel.PostCondition,
+                    Documentation = origRel.Documentation
                 };
                 var clonedEdge = new DiagramEdge
                 {

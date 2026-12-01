@@ -1,0 +1,408 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:ModelioClone.Desktop.Controls"
+        x:Class="ModelioClone.Desktop.RelationEditionWindow"
+        Title="Edition"
+        Width="740" Height="560"
+        MinWidth="600" MinHeight="440"
+        WindowStartupLocation="CenterOwner"
+        Background="#F4F5F7">
+
+	<DockPanel>
+		<Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="14,10">
+			<StackPanel Orientation="Horizontal" Spacing="12">
+				<Border Width="36" Height="36" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4">
+					<controls:ModelioIcon x:Name="HeaderIcon" Width="22" Height="22" />
+				</Border>
+				<StackPanel VerticalAlignment="Center">
+					<TextBlock x:Name="HeaderTitleText" Text="Edition" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
+					<TextBlock x:Name="HeaderSubtitleText" Text="Association End" FontSize="12" Foreground="#475569" />
+				</StackPanel>
+			</StackPanel>
+		</Border>
+
+		<Border DockPanel.Dock="Bottom" Background="#F4F5F7" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Padding="12,8">
+			<DockPanel>
+				<Button x:Name="ClearBendpointsBtn" DockPanel.Dock="Left" Content="Clear Bendpoints"
+						Padding="10,5" Click="OnClearBendpointsClick" />
+				<Button Content="Close" HorizontalAlignment="Right" Width="88" Padding="10,5"
+						Click="OnCloseClick" />
+			</DockPanel>
+		</Border>
+
+		<TabControl Margin="8">
+			<TabItem Header="Properties">
+				<Grid RowDefinitions="*,8,135" Margin="4">
+					<Grid Grid.Row="0" ColumnDefinitions="180,8,*">
+						<Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" Padding="6">
+							<StackPanel Spacing="4">
+								<Border Background="#E2E8F0" BorderBrush="#94A3B8" BorderThickness="1" Padding="6,4" CornerRadius="2">
+									<StackPanel Orientation="Horizontal" Spacing="6">
+										<controls:ModelioIcon x:Name="SideIcon" Width="16" Height="16" VerticalAlignment="Center" />
+										<TextBlock x:Name="SideLabelText" Text="UML - AssociationEnd" FontSize="12" FontWeight="SemiBold"
+												   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+									</StackPanel>
+								</Border>
+							</StackPanel>
+						</Border>
+
+						<!-- 3-column Association / Aggregation / Composition editor -->
+						<Border x:Name="AssociationPanel" Grid.Column="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" IsVisible="False">
+							<DockPanel>
+								<Grid DockPanel.Dock="Top" ColumnDefinitions="135,*,*" Background="#ECEEF2">
+									<Border Grid.Column="0" BorderBrush="#CBD5E1" BorderThickness="0,0,1,1" Padding="8,5">
+										<TextBlock Text="Property" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+									</Border>
+									<Border Grid.Column="1" BorderBrush="#CBD5E1" BorderThickness="0,0,1,1" Padding="8,5">
+										<TextBlock x:Name="AssocFromHeader" Text="From" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+									</Border>
+									<Border Grid.Column="2" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="8,5">
+										<TextBlock x:Name="AssocToHeader" Text="To" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" />
+									</Border>
+								</Grid>
+
+								<ScrollViewer>
+									<StackPanel>
+										<Grid ColumnDefinitions="135,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Association name" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<TextBox x:Name="AssocNameBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Navigable" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,3">
+												<CheckBox x:Name="AssocSrcNavCheck" />
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
+												<CheckBox x:Name="AssocDstNavCheck" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Role" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="4,2">
+												<TextBox x:Name="AssocSrcRoleBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<TextBox x:Name="AssocDstRoleBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Target" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,5">
+												<StackPanel Orientation="Horizontal" Spacing="6">
+													<controls:ModelioIcon x:Name="AssocSrcTargetIcon" Width="15" Height="15" VerticalAlignment="Center" />
+													<TextBlock x:Name="AssocSrcTargetText" FontSize="12" VerticalAlignment="Center" Foreground="#334155" />
+												</StackPanel>
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,5">
+												<StackPanel Orientation="Horizontal" Spacing="6">
+													<controls:ModelioIcon x:Name="AssocDstTargetIcon" Width="15" Height="15" VerticalAlignment="Center" />
+													<TextBlock x:Name="AssocDstTargetText" FontSize="12" VerticalAlignment="Center" Foreground="#334155" />
+												</StackPanel>
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Association type" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<ComboBox x:Name="AssocTypeBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Multiplicity min" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="4,2">
+												<ComboBox x:Name="AssocSrcMinBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<ComboBox x:Name="AssocDstMinBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Multiplicity max" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="4,2">
+												<ComboBox x:Name="AssocSrcMaxBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<ComboBox x:Name="AssocDstMaxBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Visibility" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="4,2">
+												<ComboBox x:Name="AssocSrcVisBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+											<Border Grid.Column="2" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+												<ComboBox x:Name="AssocDstVisBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
+											</Border>
+										</Grid>
+
+										<Grid ColumnDefinitions="135,*">
+											<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+												<TextBlock Text="Orthogonal line" FontSize="12" VerticalAlignment="Center" />
+											</Border>
+											<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
+												<CheckBox x:Name="AssocOrthoCheck" />
+											</Border>
+										</Grid>
+									</StackPanel>
+								</ScrollViewer>
+							</DockPanel>
+						</Border>
+
+						<!-- 2-column editor for ControlFlow / ObjectFlow / Message / Transition / Other -->
+						<Border x:Name="SingleTablePanel" Grid.Column="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" IsVisible="False">
+							<DockPanel>
+								<Grid DockPanel.Dock="Top" ColumnDefinitions="155,*" Background="#ECEEF2">
+									<Border Grid.Column="0" BorderBrush="#CBD5E1" BorderThickness="0,0,1,1" Padding="8,5">
+										<TextBlock Text="Property" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+									</Border>
+									<Border Grid.Column="1" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="8,5">
+										<TextBlock Text="Value" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
+									</Border>
+								</Grid>
+
+								<ScrollViewer>
+									<StackPanel>
+										<!-- Activity ControlFlow / ObjectFlow -->
+										<StackPanel x:Name="FlowRowsPanel" IsVisible="False">
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Name" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="FlowNameBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Target" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,5">
+													<StackPanel Orientation="Horizontal" Spacing="6">
+														<controls:ModelioIcon x:Name="FlowTargetIcon" Width="15" Height="15" VerticalAlignment="Center" />
+														<TextBlock x:Name="FlowTargetText" FontSize="12" VerticalAlignment="Center" Foreground="#334155" />
+													</StackPanel>
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Guard" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="FlowGuardBox" FontSize="12" PlaceholderText="e.g. érvényes, else" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Weight" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="FlowWeightBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Orthogonal line" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
+													<CheckBox x:Name="FlowOrthoCheck" />
+												</Border>
+											</Grid>
+										</StackPanel>
+
+										<!-- Sequence Message -->
+										<StackPanel x:Name="MessageRowsPanel" IsVisible="False">
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Name" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="MsgNameBox" FontSize="12" PlaceholderText="e.g. login" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Target" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,5">
+													<StackPanel Orientation="Horizontal" Spacing="6">
+														<controls:ModelioIcon x:Name="MsgTargetIcon" Width="15" Height="15" VerticalAlignment="Center" />
+														<TextBlock x:Name="MsgTargetText" FontSize="12" VerticalAlignment="Center" Foreground="#334155" />
+													</StackPanel>
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Argument" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="MsgArgBox" FontSize="12" PlaceholderText="e.g. user, pass" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Stereotype" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="MsgStereoBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+										</StackPanel>
+
+										<!-- State Machine Transition -->
+										<StackPanel x:Name="TransitionRowsPanel" IsVisible="False">
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Name" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransNameBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Received event" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransEventBox" FontSize="12" PlaceholderText="e.g. submit" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Guard" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransGuardBox" FontSize="12" PlaceholderText="e.g. érvényes, else" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Expression of action" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransActionBox" FontSize="12" PlaceholderText="e.g. save()" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Sent signal/events" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransSentBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Post condition" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="TransPostBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Orthogonal line" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
+													<CheckBox x:Name="TransOrthoCheck" />
+												</Border>
+											</Grid>
+										</StackPanel>
+
+										<!-- Generic Relations (Generalization, Realization, Dependency, Include, Extend) -->
+										<StackPanel x:Name="GenericRowsPanel" IsVisible="False">
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Name" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="GenNameBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Target" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,5">
+													<StackPanel Orientation="Horizontal" Spacing="6">
+														<controls:ModelioIcon x:Name="GenTargetIcon" Width="15" Height="15" VerticalAlignment="Center" />
+														<TextBlock x:Name="GenTargetText" FontSize="12" VerticalAlignment="Center" Foreground="#334155" />
+													</StackPanel>
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Stereotype" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
+													<TextBox x:Name="GenStereoBox" FontSize="12" BorderThickness="0" Background="Transparent" />
+												</Border>
+											</Grid>
+
+											<Grid ColumnDefinitions="155,*">
+												<Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
+													<TextBlock Text="Orthogonal line" FontSize="12" VerticalAlignment="Center" />
+												</Border>
+												<Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
+													<CheckBox x:Name="GenOrthoCheck" />
+												</Border>
+											</Grid>
+										</StackPanel>
+									</StackPanel>
+								</ScrollViewer>
+							</DockPanel>
+						</Border>
+					</Grid>
+
+					<Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1">
+						<DockPanel>
+							<Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,4">
+								<TextBlock Text="Description" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
+							</Border>
+							<TextBox x:Name="PropDocBox" AcceptsReturn="True" TextWrapping="Wrap"
+									 PlaceholderText="Enter note text here..." BorderThickness="0" FontSize="12" Padding="8" />
+						</DockPanel>
+					</Border>
+				</Grid>
+			</TabItem>
+		</TabControl>
+	</DockPanel>
+</Window>
