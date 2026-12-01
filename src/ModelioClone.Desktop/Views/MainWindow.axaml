@@ -139,37 +139,37 @@
 							</TabItem>
 
 							<TabItem x:Name="ModelTab" Header="Model" IsVisible="False">
-								<DockPanel Margin="4">
-									<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,5">
-										<TextBox x:Name="TreeSearchBox" PlaceholderText="Search..." FontSize="12"
-												 TextChanged="OnTreeSearchTextChanged" />
-										<ComboBox x:Name="TreeTypeFilterBox" HorizontalAlignment="Stretch" FontSize="11.5"
-												  SelectionChanged="OnTreeTypeFilterChanged" />
-									</StackPanel>
-									<TreeView x:Name="ModelTree" SelectionChanged="OnModelTreeSelectionChanged" Background="#FFFFFF">
-										<TreeView.ContextMenu>
-											<ContextMenu Opening="OnModelTreeContextMenuOpening">
-												<MenuItem x:Name="TreeRenameDiagItem" Header="Rename Diagram... (F2)" Click="OnTreeRenameDiagramClick" />
-												<MenuItem x:Name="TreeDeleteDiagItem" Header="Delete Diagram" Click="OnTreeDeleteDiagramClick" />
-												<MenuItem x:Name="TreeEditElemItem" Header="Properties..." Click="OnTreeEditElementClick" />
-												<MenuItem x:Name="TreeUnmaskItem" Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
-												<Separator x:Name="TreeSep1" />
-												<MenuItem x:Name="TreeCloneItem" Header="Clone Element" Click="OnCloneElementClick" />
-												<MenuItem x:Name="TreeSiblingItem" Header="Create Sibling" Click="OnSiblingElementClick" />
-												<Separator x:Name="TreeSep2" />
-												<MenuItem x:Name="TreeDeleteElemItem" Header="Delete from Model" Click="OnDeleteElementClick" />
-											</ContextMenu>
-										</TreeView.ContextMenu>
-										<TreeView.ItemTemplate>
-											<TreeDataTemplate DataType="local:ModelTreeNode" ItemsSource="{Binding Children}">
+								<TreeView x:Name="ModelTree" Margin="4" SelectionChanged="OnModelTreeSelectionChanged" Background="#FFFFFF">
+									<TreeView.Styles>
+										<Style Selector="TreeViewItem">
+											<Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}" />
+										</Style>
+									</TreeView.Styles>
+									<TreeView.ContextMenu>
+										<ContextMenu Opening="OnModelTreeContextMenuOpening">
+											<MenuItem x:Name="TreeRenameDiagItem" Header="Rename Diagram... (F2)" Click="OnTreeRenameDiagramClick" />
+											<MenuItem x:Name="TreeDeleteDiagItem" Header="Delete Diagram" Click="OnTreeDeleteDiagramClick" />
+											<MenuItem x:Name="TreeEditElemItem" Header="Properties..." Click="OnTreeEditElementClick" />
+											<MenuItem x:Name="TreeUnmaskItem" Header="Add to Active Diagram (Unmask)" Click="OnUnmaskElementClick" />
+											<Separator x:Name="TreeSep1" />
+											<MenuItem x:Name="TreeCloneItem" Header="Clone Element" Click="OnCloneElementClick" />
+											<MenuItem x:Name="TreeSiblingItem" Header="Create Sibling" Click="OnSiblingElementClick" />
+											<Separator x:Name="TreeSep2" />
+											<MenuItem x:Name="TreeDeleteElemItem" Header="Delete from Model" Click="OnDeleteElementClick" />
+										</ContextMenu>
+									</TreeView.ContextMenu>
+									<TreeView.ItemTemplate>
+										<TreeDataTemplate DataType="local:ModelTreeNode" ItemsSource="{Binding Children}">
+											<Border Background="Transparent" HorizontalAlignment="Stretch" Padding="0,2"
+													PointerPressed="OnTreeNodeContentPointerPressed">
 												<StackPanel Orientation="Horizontal" Spacing="6">
 													<controls:ModelioIcon IconKey="{Binding IconKey}" Width="15" Height="15" VerticalAlignment="Center" />
 													<TextBlock Text="{Binding Name}" FontSize="12" VerticalAlignment="Center" />
 												</StackPanel>
-											</TreeDataTemplate>
-										</TreeView.ItemTemplate>
-									</TreeView>
-								</DockPanel>
+											</Border>
+										</TreeDataTemplate>
+									</TreeView.ItemTemplate>
+								</TreeView>
 							</TabItem>
 
 							<TabItem x:Name="DiagramsTab" Header="Diagrams" IsVisible="False">

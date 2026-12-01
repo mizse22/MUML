@@ -20,17 +20,46 @@ using ModelioClone.Services.Scripting;
 
 namespace ModelioClone.Desktop;
 
-public sealed class ModelTreeNode
+public sealed class ModelTreeNode : INotifyPropertyChanged
 {
+    private readonly Action<Guid, bool>? _onExpandedChanged;
+    private bool _isExpanded;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public Guid NodeKey { get; init; }
+    public bool IsRoot { get; init; }
     public ModelElement? Element { get; init; }
     public Diagram? Diagram { get; init; }
+    public Diagram? ParentDiagram { get; init; }
     public required string Name { get; init; }
     public required string IconKey { get; init; }
     public List<ModelTreeNode> Children { get; init; } = [];
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value) return;
+            _isExpanded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+            if (NodeKey != Guid.Empty)
+                _onExpandedChanged?.Invoke(NodeKey, value);
+        }
+    }
+
+    public ModelTreeNode(bool isExpanded = false, Action<Guid, bool>? onExpandedChanged = null)
+    {
+        _isExpanded = isExpanded;
+        _onExpandedChanged = onExpandedChanged;
+    }
 }
 
 public partial class MainWindow : Window
 {
+    private static readonly Guid UnassignedFolderKey = new("11111111-1111-1111-1111-111111111111");
+
     private readonly ModuleRegistry _registry = new();
     private readonly CommandManager _commands = new();
     private readonly WorkspaceManager _workspace = new();
@@ -40,6 +69,7 @@ public partial class MainWindow : Window
     private readonly PythonScriptingService _pythonService = new();
     private readonly List<DiagramDefinition> _startupDiagramDefs;
     private readonly Dictionary<PaletteItem, Button> _paletteButtons = [];
+    private readonly HashSet<Guid> _expandedNodeIds = [];
 
     private ProjectModel _project = new();
     private List<Diagram> _openDiagrams = [];
@@ -91,13 +121,6 @@ public partial class MainWindow : Window
 
         MinimapControl.TargetCanvas = CanvasControl;
 
-        TreeTypeFilterBox.ItemsSource = new[]
-        {
-            "All Types", "uml:Package", "uml:Class", "uml:Interface", "uml:Enum",
-            "uml:Lifeline", "uml:Actor", "uml:Action", "uml:Decision", "uml:State", "uml:Note"
-        };
-        TreeTypeFilterBox.SelectedIndex = 0;
-
         StartupDiagramTypeBox.ItemsSource = _startupDiagramDefs.Select(d => d.DisplayName).ToList();
         if (_startupDiagramDefs.Count > 0)
             StartupDiagramTypeBox.SelectedIndex = 0;
@@ -115,6 +138,32 @@ public partial class MainWindow : Window
         UpdateViewMenuHeaders();
         CloseActiveProject();
         RefreshWorkspaceList();
+    }
+
+    private void OnTreeNodeExpandedChanged(Guid nodeKey, bool isExpanded)
+    {
+        if (_isRefreshingUi) return;
+        if (isExpanded) _expandedNodeIds.Add(nodeKey);
+        else _expandedNodeIds.Remove(nodeKey);
+    }
+
+    private void OnTreeNodeContentPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control { DataContext: ModelTreeNode node }) return;
+        if (!e.GetCurrentPoint(sender as Visual).Properties.IsLeftButtonPressed) return;
+        if (node.Children.Count == 0) return;
+
+        if (node.Diagram is not null)
+        {
+            if (node.Diagram == _activeDiagram)
+                node.IsExpanded = !node.IsExpanded;
+            else
+                node.IsExpanded = true;
+        }
+        else
+        {
+            node.IsExpanded = !node.IsExpanded;
+        }
     }
 
     private void RefreshWorkspaceList()
@@ -210,6 +259,7 @@ public partial class MainWindow : Window
         _currentProjectPath = null;
         _project = new ProjectModel();
         _commands.Clear();
+        _expandedNodeIds.Clear();
         _openDiagrams = [];
         _activeDiagram = null;
         _selectedElement = null;
@@ -273,7 +323,7 @@ public partial class MainWindow : Window
     private async void OnTreeEditElementClick(object? sender, RoutedEventArgs e)
     {
         if (!_hasActiveProject || _selectedElement is null) return;
-        var node = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == _selectedElement.Id);
+        var node = FindNodeForElement(_activeDiagram, _selectedElement);
         await OpenElementEditionAsync(_selectedElement, node);
     }
 
@@ -423,16 +473,31 @@ public partial class MainWindow : Window
 
     private void OnModelTreeContextMenuOpening(object? sender, CancelEventArgs e)
     {
-        var isDiagram = ModelTree.SelectedItem is ModelTreeNode { Diagram: not null };
+        if (ModelTree.SelectedItem is not ModelTreeNode node)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        var isDiagram = node.Diagram is not null;
+        var isEditableElement = node.Element is not null && !node.IsRoot;
+
+        if (!isDiagram && !isEditableElement)
+        {
+            e.Cancel = true;
+            return;
+        }
+
         TreeRenameDiagItem.IsVisible = isDiagram;
         TreeDeleteDiagItem.IsVisible = isDiagram;
-        TreeEditElemItem.IsVisible = !isDiagram;
-        TreeUnmaskItem.IsVisible = !isDiagram;
-        TreeSep1.IsVisible = !isDiagram;
-        TreeCloneItem.IsVisible = !isDiagram;
-        TreeSiblingItem.IsVisible = !isDiagram;
-        TreeSep2.IsVisible = !isDiagram;
-        TreeDeleteElemItem.IsVisible = !isDiagram;
+        TreeEditElemItem.IsVisible = isEditableElement;
+        TreeUnmaskItem.IsVisible = isEditableElement && _activeDiagram is not null &&
+            !_activeDiagram.Nodes.Any(n => n.ElementId == node.Element!.Id);
+        TreeSep1.IsVisible = isEditableElement;
+        TreeCloneItem.IsVisible = isEditableElement;
+        TreeSiblingItem.IsVisible = isEditableElement;
+        TreeSep2.IsVisible = isEditableElement;
+        TreeDeleteElemItem.IsVisible = isEditableElement;
     }
 
     private void OnTreeRenameDiagramClick(object? sender, RoutedEventArgs e)
@@ -577,8 +642,13 @@ public partial class MainWindow : Window
         _project = project;
         _currentProjectPath = projectPath;
         _commands.Clear();
+        _expandedNodeIds.Clear();
+        _expandedNodeIds.Add(_project.RootPackage.Id);
         _openDiagrams = _project.Diagrams.ToList();
         _activeDiagram = _openDiagrams.FirstOrDefault();
+        if (_activeDiagram is not null)
+            _expandedNodeIds.Add(_activeDiagram.Id);
+
         _selectedElement = _project.RootPackage;
         _selectedNode = null;
         _selectedEdge = null;
@@ -643,7 +713,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RefreshAllViews()
+    private void RefreshAllViews() => RefreshAllViews(refreshTree: true);
+
+    private void RefreshAllViews(bool refreshTree)
     {
         if (_isRefreshingUi)
             return;
@@ -667,7 +739,8 @@ public partial class MainWindow : Window
                 return;
             }
 
-            RefreshModelTree();
+            if (refreshTree)
+                RefreshModelTree();
 
             DiagramsList.ItemsSource = _project.Diagrams.Select(d => d.Name).ToList();
             DiagramsList.SelectedIndex = _activeDiagram is not null ? _project.Diagrams.IndexOf(_activeDiagram) : -1;
@@ -698,6 +771,24 @@ public partial class MainWindow : Window
         "uml:StateDiagram" => "diagram:State",
         _ => "diagram:Class"
     };
+
+    private static int GetElementSortOrder(string elementType) => elementType switch
+    {
+        "uml:Package" or "uml:Partition" or "uml:HorizontalPartition"
+            or "uml:CombinedFragment" or "uml:CompositeState" => 0,
+        "uml:Note" or "uml:Constraint" => 2,
+        _ => 1
+    };
+
+    private static DiagramNode? FindNodeForElement(Diagram? diagram, ModelElement element)
+    {
+        if (diagram is null) return null;
+        var direct = diagram.Nodes.FirstOrDefault(n => n.ElementId == element.Id);
+        if (direct is not null) return direct;
+        return element.ParentId is Guid pid
+            ? diagram.Nodes.FirstOrDefault(n => n.ElementId == pid)
+            : null;
+    }
 
     private void RefreshDiagramTabs()
     {
@@ -786,7 +877,7 @@ public partial class MainWindow : Window
             CanvasControl.ClearSelection(false);
             BuildPalette();
         }
-        RefreshAllViews();
+        RefreshAllViews(refreshTree: false);
     }
 
     private void SwitchActiveDiagram(Diagram diagram)
@@ -797,7 +888,7 @@ public partial class MainWindow : Window
 
         if (_activeDiagram == diagram)
         {
-            RefreshAllViews();
+            RefreshAllViews(refreshTree: false);
             return;
         }
 
@@ -809,61 +900,96 @@ public partial class MainWindow : Window
         MinimapControl.Diagram = _activeDiagram;
         CanvasControl.ClearSelection(false);
         BuildPalette();
-        RefreshAllViews();
+        RefreshAllViews(refreshTree: false);
         StatusText.Text = diagram.Name;
     }
 
     private void RefreshModelTree()
     {
-        var query = TreeSearchBox.Text?.Trim() ?? string.Empty;
-        var typeFilter = TreeTypeFilterBox.SelectedItem as string ?? "All Types";
-        var rootNode = BuildTreeNode(_project.RootPackage, query, typeFilter, isRoot: true);
-        ModelTree.ItemsSource = rootNode is not null ? new[] { rootNode } : Array.Empty<ModelTreeNode>();
+        var placedIds = new HashSet<Guid>();
+        var rootChildren = new List<ModelTreeNode>();
+
+        foreach (var diag in _project.Diagrams)
+        {
+            var seenOnDiagram = new HashSet<Guid>();
+            var diagramElements = new List<ModelElement>();
+
+            foreach (var node in diag.Nodes)
+            {
+                if (!seenOnDiagram.Add(node.ElementId)) continue;
+                var elem = _project.FindElement(node.ElementId);
+                if (elem is null || elem.Id == _project.RootPackage.Id) continue;
+                diagramElements.Add(elem);
+                MarkElementAndDescendants(elem, placedIds);
+            }
+
+            var elementNodes = diagramElements
+                .OrderBy(e => GetElementSortOrder(e.ElementType))
+                .Select(e => BuildElementTreeNode(e, diag))
+                .ToList();
+
+            rootChildren.Add(new ModelTreeNode(_expandedNodeIds.Contains(diag.Id), OnTreeNodeExpandedChanged)
+            {
+                NodeKey = diag.Id,
+                Diagram = diag,
+                Name = diag.Name,
+                IconKey = GetDiagramIconKey(diag.DiagramType),
+                Children = elementNodes
+            });
+        }
+
+        var unassignedNodes = _project.RootPackage.Children
+            .Where(c => !placedIds.Contains(c.Id))
+            .OrderBy(e => GetElementSortOrder(e.ElementType))
+            .Select(e => BuildElementTreeNode(e, null))
+            .ToList();
+
+        if (unassignedNodes.Count > 0)
+        {
+            rootChildren.Add(new ModelTreeNode(_expandedNodeIds.Contains(UnassignedFolderKey), OnTreeNodeExpandedChanged)
+            {
+                NodeKey = UnassignedFolderKey,
+                Name = "Unassigned",
+                IconKey = "folder",
+                Children = unassignedNodes
+            });
+        }
+
+        var rootNode = new ModelTreeNode(_expandedNodeIds.Contains(_project.RootPackage.Id), OnTreeNodeExpandedChanged)
+        {
+            NodeKey = _project.RootPackage.Id,
+            IsRoot = true,
+            Element = _project.RootPackage,
+            Name = _project.RootPackage.Name,
+            IconKey = "project",
+            Children = rootChildren
+        };
+
+        ModelTree.ItemsSource = new[] { rootNode };
     }
 
-    private ModelTreeNode? BuildTreeNode(ModelElement elem, string query, string typeFilter, bool isRoot = false)
+    private static void MarkElementAndDescendants(ModelElement elem, HashSet<Guid> visited)
     {
-        var childNodes = new List<ModelTreeNode>();
-
+        if (!visited.Add(elem.Id)) return;
         foreach (var child in elem.Children)
+            MarkElementAndDescendants(child, visited);
+    }
+
+    private ModelTreeNode BuildElementTreeNode(ModelElement elem, Diagram? parentDiagram)
+    {
+        var childNodes = elem.Children
+            .Select(c => BuildElementTreeNode(c, parentDiagram))
+            .ToList();
+
+        return new ModelTreeNode(_expandedNodeIds.Contains(elem.Id), OnTreeNodeExpandedChanged)
         {
-            var built = BuildTreeNode(child, query, typeFilter);
-            if (built is not null)
-                childNodes.Add(built);
-        }
-
-        foreach (var diag in _project.Diagrams.Where(d => d.OwnerElementId == elem.Id || (isRoot && _project.FindElement(d.OwnerElementId) is null)))
-        {
-            if (string.IsNullOrEmpty(query) || diag.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
-            {
-                childNodes.Add(new ModelTreeNode
-                {
-                    Diagram = diag,
-                    Name = diag.Name,
-                    IconKey = GetDiagramIconKey(diag.DiagramType)
-                });
-            }
-        }
-
-        bool nameMatches = string.IsNullOrEmpty(query) ||
-            elem.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            elem.ElementType.Contains(query, StringComparison.OrdinalIgnoreCase);
-
-        bool typeMatches = typeFilter == "All Types" ||
-            elem.ElementType.Contains(typeFilter, StringComparison.OrdinalIgnoreCase);
-
-        if ((nameMatches && typeMatches) || childNodes.Count > 0 || isRoot)
-        {
-            return new ModelTreeNode
-            {
-                Element = elem,
-                Name = elem.Name,
-                IconKey = isRoot ? "project" : elem.ElementType,
-                Children = childNodes
-            };
-        }
-
-        return null;
+            NodeKey = elem.Id,
+            Element = elem,
+            ParentDiagram = parentDiagram,
+            Name = elem.Name,
+            IconKey = elem.ElementType,
+            Children = childNodes
+        };
     }
 
     private void UpdateUndoRedoUi()
@@ -905,13 +1031,14 @@ public partial class MainWindow : Window
     private void CreateDiagramOfType(string type, string displayName)
     {
         if (!_hasActiveProject) return;
-        var ownerId = _selectedElement?.Id ?? _project.RootPackage.Id;
         var diag = new Diagram
         {
             Name = $"{displayName} {_project.Diagrams.Count + 1}",
             DiagramType = type,
-            OwnerElementId = ownerId
+            OwnerElementId = _project.RootPackage.Id
         };
+        _expandedNodeIds.Add(_project.RootPackage.Id);
+        _expandedNodeIds.Add(diag.Id);
         _commands.Execute(new AddDiagramCommand(_project, diag));
         SwitchActiveDiagram(diag);
         StatusText.Text = $"Created {diag.Name}";
@@ -1171,22 +1298,16 @@ public partial class MainWindow : Window
 
             if (treeNode.Element is not null)
             {
+                if (treeNode.ParentDiagram is not null && treeNode.ParentDiagram != _activeDiagram)
+                    SwitchActiveDiagram(treeNode.ParentDiagram);
+
                 _selectedEdge = null;
                 _selectedElement = treeNode.Element;
-                _selectedNode = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == treeNode.Element.Id);
-                CanvasControl.SelectByElementId(treeNode.Element.Id, raiseEvent: false);
+                _selectedNode = FindNodeForElement(_activeDiagram, treeNode.Element);
+                if (_selectedNode is not null)
+                    CanvasControl.SelectByElementId(_selectedNode.ElementId, raiseEvent: false);
             }
         }
-    }
-
-    private void OnTreeSearchTextChanged(object? sender, TextChangedEventArgs e)
-    {
-        if (_hasActiveProject) RefreshModelTree();
-    }
-
-    private void OnTreeTypeFilterChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (_hasActiveProject) RefreshModelTree();
     }
 
     private void OnDiagramSelected(object? sender, SelectionChangedEventArgs e)
