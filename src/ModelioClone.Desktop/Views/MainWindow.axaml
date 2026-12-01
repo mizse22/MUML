@@ -11,7 +11,7 @@
 			<Menu DockPanel.Dock="Top" Background="#F4F5F7" BorderBrush="#D4D4D8" BorderThickness="0,0,0,1">
 				<MenuItem Header="_File">
 					<MenuItem Header="New Project..." Click="OnNewProjectClick" />
-					<MenuItem Header="Open Project..." Click="OnOpenProjectClick" />
+					<MenuItem Header="Open Project Folder..." Click="OnOpenProjectClick" />
 					<MenuItem x:Name="CloseProjectMenuItem" Header="Close Project" Click="OnCloseProjectClick" />
 					<MenuItem x:Name="SaveProjectMenuItem" Header="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
 					<Separator />
@@ -96,7 +96,7 @@
 												<controls:ModelioIcon IconKey="workspace:New" Width="18" Height="16" />
 											</Button>
 											<Button Padding="5,3" Background="Transparent" BorderThickness="0"
-													ToolTip.Tip="Open existing project..." Click="OnOpenProjectClick">
+													ToolTip.Tip="Open project folder..." Click="OnOpenProjectClick">
 												<controls:ModelioIcon IconKey="workspace:Import" Width="18" Height="16" />
 											</Button>
 											<Border Width="1" Background="#CBD5E1" Margin="2,2" />
@@ -115,13 +115,13 @@
 													<MenuItem Header="Open Project" Click="OnWorkspaceOpenSelectedClick" />
 													<Separator />
 													<MenuItem Header="Remove from Workspace" Click="OnWorkspaceRemoveSelectedClick" />
-													<MenuItem Header="Delete Project File" Click="OnWorkspaceDeleteSelectedClick" />
+													<MenuItem Header="Delete Project Folder" Click="OnWorkspaceDeleteSelectedClick" />
 												</ContextMenu>
 											</ListBox.ContextMenu>
 											<ListBox.ItemTemplate>
 												<DataTemplate DataType="local:WorkspaceProjectEntry">
 													<StackPanel Orientation="Horizontal" Spacing="8" Margin="2,3"
-																ToolTip.Tip="{Binding FilePath}">
+																ToolTip.Tip="{Binding FolderPath}">
 														<controls:ModelioIcon IconKey="workspace:Folder" Width="18" Height="16" VerticalAlignment="Center" />
 														<TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" Foreground="#0F172A" />
 													</StackPanel>
@@ -324,9 +324,9 @@
 					</StackPanel>
 
 					<StackPanel Spacing="4">
-						<TextBlock Text="Project Folder" FontWeight="SemiBold" FontSize="12" />
+						<TextBlock Text="Parent Folder" FontWeight="SemiBold" FontSize="12" />
 						<Grid ColumnDefinitions="*,Auto">
-							<TextBox x:Name="StartupFolderBox" PlaceholderText="Select destination folder..." />
+							<TextBox x:Name="StartupFolderBox" PlaceholderText="Select parent folder..." />
 							<Button Grid.Column="1" Classes="tool" Content="Browse..." Margin="6,0,0,0"
 									Click="OnBrowseStartupFolderClick" />
 						</Grid>
@@ -339,15 +339,11 @@
 
 					<TextBlock x:Name="StartupErrorText" Foreground="#DC2626" FontSize="12" IsVisible="False" TextWrapping="Wrap" />
 
-					<DockPanel Margin="0,8,0,0">
-						<Button DockPanel.Dock="Left" Classes="tool" Content="Open Existing..." Click="OnStartupOpenClick" />
-						<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-							<Button x:Name="StartupCancelBtn" Classes="tool" Content="Cancel" IsVisible="False"
-									Click="OnStartupCancelClick" />
-							<Button Classes="tool" Content="Create Project" Background="#2563EB" Foreground="#FFFFFF"
-									Click="OnStartupCreateClick" />
-						</StackPanel>
-					</DockPanel>
+					<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,8,0,0">
+						<Button Classes="tool" Content="Cancel" Click="OnStartupCancelClick" />
+						<Button Classes="tool" Content="Create Project" Background="#2563EB" Foreground="#FFFFFF"
+								Click="OnStartupCreateClick" />
+					</StackPanel>
 				</StackPanel>
 			</Border>
 		</Border>

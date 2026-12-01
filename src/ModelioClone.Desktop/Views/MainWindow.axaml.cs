@@ -115,9 +115,6 @@ public partial class MainWindow : Window
         UpdateViewMenuHeaders();
         CloseActiveProject();
         RefreshWorkspaceList();
-
-        if (_workspace.Projects.Count == 0)
-            ShowStartupOverlay(allowCancel: true);
     }
 
     private void RefreshWorkspaceList()
@@ -150,7 +147,7 @@ public partial class MainWindow : Window
     private void OnWorkspaceRemoveSelectedClick(object? sender, RoutedEventArgs e)
     {
         if (WorkspaceProjectsList.SelectedItem is not WorkspaceProjectEntry entry) return;
-        _workspace.RemoveProject(entry.FilePath, deleteFile: false);
+        _workspace.RemoveProject(entry, deleteFromDisk: false);
         RefreshWorkspaceList();
         StatusText.Text = $"Removed '{entry.Name}' from workspace";
     }
@@ -163,7 +160,7 @@ public partial class MainWindow : Window
 
         try
         {
-            _workspace.RemoveProject(entry.FilePath, deleteFile: true);
+            _workspace.RemoveProject(entry, deleteFromDisk: true);
             if (isOpen)
                 CloseActiveProject();
             RefreshWorkspaceList();
@@ -495,13 +492,11 @@ public partial class MainWindow : Window
         return $"Project{idx}";
     }
 
-    private void ShowStartupOverlay(bool allowCancel)
+    private void ShowNewProjectOverlay()
     {
         StartupErrorText.IsVisible = false;
-        StartupCancelBtn.IsVisible = allowCancel;
         StartupProjectNameBox.Text = SuggestNextProjectName();
-        if (string.IsNullOrWhiteSpace(StartupFolderBox.Text))
-            StartupFolderBox.Text = _workspace.WorkspaceFolder;
+        StartupFolderBox.Text = _workspace.WorkspaceFolder;
         StartupOverlay.IsVisible = true;
     }
 
@@ -509,7 +504,7 @@ public partial class MainWindow : Window
     {
         var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
         {
-            Title = "Select Project Destination Folder"
+            Title = "Select Parent Folder"
         });
         if (folders.Count > 0)
         {
@@ -522,24 +517,27 @@ public partial class MainWindow : Window
     {
         var rawName = StartupProjectNameBox.Text?.Trim();
         var projectName = string.IsNullOrWhiteSpace(rawName) ? SuggestNextProjectName() : rawName;
-        var folder = string.IsNullOrWhiteSpace(StartupFolderBox.Text)
+        var baseFolder = string.IsNullOrWhiteSpace(StartupFolderBox.Text)
             ? _workspace.WorkspaceFolder
             : StartupFolderBox.Text.Trim();
 
         try
         {
-            Directory.CreateDirectory(folder);
-            var safeFileName = string.Concat(projectName.Split(Path.GetInvalidFileNameChars())).Trim();
-            if (string.IsNullOrWhiteSpace(safeFileName))
-                safeFileName = "Project1";
+            var safeFolderName = string.Concat(projectName.Split(Path.GetInvalidFileNameChars())).Trim();
+            if (string.IsNullOrWhiteSpace(safeFolderName))
+                safeFolderName = "Project1";
 
-            var filePath = Path.Combine(folder, $"{safeFileName}.mproj");
+            var projectFolder = Path.Combine(baseFolder, safeFolderName);
+            var filePath = Path.Combine(projectFolder, WorkspaceManager.ProjectFileName);
+
             if (File.Exists(filePath))
             {
-                StartupErrorText.Text = $"A project named '{safeFileName}' already exists in this folder.";
+                StartupErrorText.Text = $"A project folder named '{safeFolderName}' already exists here.";
                 StartupErrorText.IsVisible = true;
                 return;
             }
+
+            Directory.CreateDirectory(projectFolder);
 
             var idx = Math.Clamp(StartupDiagramTypeBox.SelectedIndex, 0, Math.Max(0, _startupDiagramDefs.Count - 1));
             var diagramType = _startupDiagramDefs.Count > 0
@@ -554,19 +552,13 @@ public partial class MainWindow : Window
 
             StartupOverlay.IsVisible = false;
             LoadProject(project, filePath);
-            StatusText.Text = $"Created project '{projectName}' in workspace";
+            StatusText.Text = $"Created project folder '{projectFolder}'";
         }
         catch (Exception ex)
         {
             StartupErrorText.Text = $"Could not create project: {ex.Message}";
             StartupErrorText.IsVisible = true;
         }
-    }
-
-    private async void OnStartupOpenClick(object? sender, RoutedEventArgs e)
-    {
-        if (await OpenProjectAsync())
-            StartupOverlay.IsVisible = false;
     }
 
     private void OnStartupCancelClick(object? sender, RoutedEventArgs e) =>
@@ -576,7 +568,7 @@ public partial class MainWindow : Window
         StartupOverlay.IsVisible = false;
 
     private void OnNewProjectClick(object? sender, RoutedEventArgs e) =>
-        ShowStartupOverlay(allowCancel: true);
+        ShowNewProjectOverlay();
 
     private void LoadProject(ProjectModel project, string? projectPath = null)
     {
@@ -603,9 +595,12 @@ public partial class MainWindow : Window
         DiagramsTab.IsVisible = true;
         LeftPane.SelectedItem = ModelTab;
 
-        Title = string.IsNullOrWhiteSpace(_currentProjectPath)
+        var displayLocation = !string.IsNullOrWhiteSpace(_currentProjectPath)
+            ? Path.GetDirectoryName(_currentProjectPath)
+            : null;
+        Title = string.IsNullOrWhiteSpace(displayLocation)
             ? $"{_project.Name} - ModelioClone"
-            : $"{_project.Name} - ModelioClone ({_currentProjectPath})";
+            : $"{_project.Name} - ModelioClone ({displayLocation})";
 
         UpdateProjectActionState();
         RefreshDiagramTypesBox();
@@ -1577,7 +1572,7 @@ public partial class MainWindow : Window
                 ProjectSerializer.Save(_project, _currentProjectPath);
                 _workspace.RegisterProject(_project.Name, _currentProjectPath);
                 RefreshWorkspaceList();
-                StatusText.Text = $"Saved to {_currentProjectPath}";
+                StatusText.Text = $"Saved to {Path.GetDirectoryName(_currentProjectPath)}";
                 return;
             }
             catch (Exception ex)
@@ -1587,51 +1582,72 @@ public partial class MainWindow : Window
             }
         }
 
-        await SaveProjectAsAsync();
+        await SaveProjectAsFolderAsync();
     }
 
-    private async Task SaveProjectAsAsync()
+    private async Task SaveProjectAsFolderAsync()
     {
         try
         {
-            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Save Project",
-                SuggestedFileName = $"{_project.Name}.mproj",
-                FileTypeChoices =
-                [
-                    new FilePickerFileType("ModelioClone Archive") { Patterns = ["*.mproj"] },
-                    new FilePickerFileType("JSON Project") { Patterns = ["*.json"] }
-                ]
+                Title = "Select Folder to Save Project"
             });
-            if (file is null) return;
-            _currentProjectPath = file.Path.LocalPath;
+            if (folders.Count == 0) return;
+
+            var chosen = folders[0].Path.LocalPath;
+            var safeName = string.Concat(_project.Name.Split(Path.GetInvalidFileNameChars())).Trim();
+            if (string.IsNullOrWhiteSpace(safeName))
+                safeName = "Project1";
+
+            var isEmptyDir = Directory.Exists(chosen) && !Directory.EnumerateFileSystemEntries(chosen).Any();
+            var projectFolder = isEmptyDir ? chosen : Path.Combine(chosen, safeName);
+            Directory.CreateDirectory(projectFolder);
+
+            _currentProjectPath = Path.Combine(projectFolder, WorkspaceManager.ProjectFileName);
             ProjectSerializer.Save(_project, _currentProjectPath);
             _workspace.RegisterProject(_project.Name, _currentProjectPath);
             RefreshWorkspaceList();
-            Title = $"{_project.Name} - ModelioClone ({_currentProjectPath})";
-            StatusText.Text = $"Saved to {_currentProjectPath}";
+            Title = $"{_project.Name} - ModelioClone ({projectFolder})";
+            StatusText.Text = $"Saved project to {projectFolder}";
         }
         catch (Exception ex) { StatusText.Text = $"Save failed: {ex.Message}"; }
     }
 
     private async void OnOpenProjectClick(object? sender, RoutedEventArgs e) =>
-        await OpenProjectAsync();
+        await OpenProjectFolderAsync();
 
-    private async Task<bool> OpenProjectAsync()
+    private async Task<bool> OpenProjectFolderAsync()
     {
         try
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Open Project",
-                AllowMultiple = false,
-                FileTypeFilter = [new FilePickerFileType("Projects") { Patterns = ["*.mproj", "*.json"] }]
+                Title = "Open Project Folder or Workspace Folder",
+                AllowMultiple = false
             });
-            if (files.Count == 0) return false;
-            var path = files[0].Path.LocalPath;
-            OpenProjectFromPath(path);
-            return _hasActiveProject;
+            if (folders.Count == 0) return false;
+
+            var selectedFolder = folders[0].Path.LocalPath;
+            var directProjectFile = WorkspaceManager.FindProjectFileInFolder(selectedFolder);
+            if (directProjectFile is not null)
+            {
+                OpenProjectFromPath(directProjectFile);
+                return _hasActiveProject;
+            }
+
+            var importedCount = _workspace.ImportProjectsFromFolder(selectedFolder);
+            if (importedCount > 0)
+            {
+                RefreshWorkspaceList();
+                LeftPane.SelectedItem = WorkspaceTab;
+                ProjectSummaryText.Text = $"Workspace: {_workspace.Projects.Count} project(s)";
+                StatusText.Text = $"Loaded {importedCount} project(s) from {selectedFolder}";
+                return true;
+            }
+
+            StatusText.Text = $"No project found in '{selectedFolder}'.";
+            return false;
         }
         catch (Exception ex)
         {
