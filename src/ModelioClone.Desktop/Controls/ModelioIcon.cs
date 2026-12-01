@@ -14,6 +14,11 @@ public sealed class ModelioIcon : Control
     private static readonly IBrush GoldFill = SolidColorBrush.Parse("#FFFFF3C4");
     private static readonly IBrush BlueStroke = SolidColorBrush.Parse("#FF2B6CB0");
     private static readonly IBrush BlueFill = SolidColorBrush.Parse("#FFEBF8FF");
+    private static readonly IBrush WorkspaceBlue = SolidColorBrush.Parse("#FF2B88D8");
+    private static readonly IBrush WorkspaceBlueDark = SolidColorBrush.Parse("#FF1E6FB8");
+    private static readonly IBrush WorkspaceTabOrange = SolidColorBrush.Parse("#FFF59E0B");
+    private static readonly IBrush BadgeYellow = SolidColorBrush.Parse("#FFFACC15");
+    private static readonly IBrush BadgeRed = SolidColorBrush.Parse("#FFDC2626");
     private static readonly IBrush DarkStroke = SolidColorBrush.Parse("#FF334155");
 
     static ModelioIcon()
@@ -39,6 +44,41 @@ public sealed class ModelioIcon : Control
 
         switch (IconKey)
         {
+            case "workspace:Folder":
+                DrawWorkspaceFolder(ctx, w, h);
+                break;
+
+            case "workspace:Tab":
+                ctx.DrawRectangle(WorkspaceTabOrange, null, new Rect(1.5, 2, 5, 2.5));
+                ctx.DrawRectangle(WorkspaceTabOrange, null, new Rect(1.5, 4, 9, 6), 1, 1);
+                ctx.DrawRectangle(WorkspaceBlue, new Pen(WorkspaceBlueDark, 0.8), new Rect(6, 7.5, 10, 7.5), 1, 1);
+                ctx.DrawRectangle(WorkspaceTabOrange, null, new Rect(6, 6, 4.5, 2));
+                break;
+
+            case "workspace:New":
+                DrawWorkspaceFolder(ctx, w, h);
+                ctx.DrawEllipse(BadgeYellow, new Pen(GoldStroke, 0.8), new Point(w - 4.5, 4.5), 3.6, 3.6);
+                ctx.DrawLine(new Pen(GoldStroke, 1.1), new Point(w - 6.5, 4.5), new Point(w - 2.5, 4.5));
+                ctx.DrawLine(new Pen(GoldStroke, 1.1), new Point(w - 4.5, 2.5), new Point(w - 4.5, 6.5));
+                break;
+
+            case "workspace:Import":
+                DrawWorkspaceFolder(ctx, w, h);
+                var pRed = new Pen(BadgeRed, 1.6);
+                ctx.DrawLine(pRed, new Point(w - 5, 1.5), new Point(w - 5, 7.5));
+                DrawPoly(ctx, BadgeRed, new Pen(BadgeRed, 0.8), [new(w - 5, 9), new(w - 8, 5.5), new(w - 2, 5.5)]);
+                break;
+
+            case "workspace:Refresh":
+                var pRef = new Pen(DarkStroke, 1.6);
+                ctx.DrawLine(pRef, new Point(4.5, 5), new Point(w - 4.5, 5));
+                ctx.DrawLine(pRef, new Point(w - 4.5, 5), new Point(w - 4.5, 9));
+                DrawPoly(ctx, DarkStroke, new Pen(DarkStroke, 0.8), [new(w - 2.5, 7), new(w - 6.5, 7), new(w - 4.5, 10)]);
+                ctx.DrawLine(pRef, new Point(w - 4.5, h - 5), new Point(4.5, h - 5));
+                ctx.DrawLine(pRef, new Point(4.5, h - 5), new Point(4.5, h - 9));
+                DrawPoly(ctx, DarkStroke, new Pen(DarkStroke, 0.8), [new(2.5, h - 7), new(6.5, h - 7), new(4.5, h - 10)]);
+                break;
+
             case "tool:Select":
                 DrawPoly(ctx, Brushes.White, pDark, [new(4, 2), new(4, h - 4), new(8, h - 8), new(11, h - 2), new(13, h - 3), new(10, h - 9), new(15, h - 9)]);
                 break;
@@ -288,6 +328,12 @@ public sealed class ModelioIcon : Control
                 ctx.DrawRectangle(GoldFill, p, new Rect(3, 3, w - 6, h - 6), 2, 2);
                 break;
         }
+    }
+
+    private static void DrawWorkspaceFolder(DrawingContext ctx, double w, double h)
+    {
+        ctx.DrawRectangle(WorkspaceTabOrange, null, new Rect(1.5, 3, w * 0.42, 3.5), 1, 1);
+        ctx.DrawRectangle(WorkspaceBlue, new Pen(WorkspaceBlueDark, 0.9), new Rect(1.5, 5.5, w - 3, h - 7.5), 1.5, 1.5);
     }
 
     private static void DrawPoly(DrawingContext ctx, IBrush? fill, IPen pen, Point[] pts)

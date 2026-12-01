@@ -33,6 +33,7 @@ public partial class MainWindow : Window
 {
     private readonly ModuleRegistry _registry = new();
     private readonly CommandManager _commands = new();
+    private readonly WorkspaceManager _workspace = new();
     private readonly AuditService _auditService;
     private readonly VisualQueryService _queryService = new();
     private readonly AutoLayoutService _layoutService = new();
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
 
         ModelTree.AddHandler(InputElement.PointerPressedEvent, OnModelTreeTunnelPointerPressed, RoutingStrategies.Tunnel);
         DiagramsList.AddHandler(InputElement.PointerPressedEvent, OnDiagramsListTunnelPointerPressed, RoutingStrategies.Tunnel);
+        WorkspaceProjectsList.AddHandler(InputElement.PointerPressedEvent, OnWorkspaceListTunnelPointerPressed, RoutingStrategies.Tunnel);
 
         MinimapControl.TargetCanvas = CanvasControl;
 
@@ -107,10 +109,147 @@ public partial class MainWindow : Window
                 print(" -", c.Name)
             """;
 
+        _workspace.Load();
+        StartupFolderBox.Text = _workspace.WorkspaceFolder;
+
         UpdateViewMenuHeaders();
-        LoadProject(CreateEmptyProject("MyUmlProject", "uml:ClassDiagram"), null);
-        ShowStartupOverlay(allowCancel: false);
+        CloseActiveProject();
+        RefreshWorkspaceList();
+
+        if (_workspace.Projects.Count == 0)
+            ShowStartupOverlay(allowCancel: true);
     }
+
+    private void RefreshWorkspaceList()
+    {
+        WorkspaceProjectsList.ItemsSource = _workspace.Projects.ToList();
+        WorkspaceEmptyText.IsVisible = _workspace.Projects.Count == 0;
+    }
+
+    private void OnWorkspaceListTunnelPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(WorkspaceProjectsList).Properties.IsRightButtonPressed &&
+            e.Source is StyledElement { DataContext: WorkspaceProjectEntry entry })
+        {
+            WorkspaceProjectsList.SelectedItem = entry;
+        }
+    }
+
+    private void OnWorkspaceProjectDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (WorkspaceProjectsList.SelectedItem is WorkspaceProjectEntry entry)
+            OpenProjectFromPath(entry.FilePath);
+    }
+
+    private void OnWorkspaceOpenSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (WorkspaceProjectsList.SelectedItem is WorkspaceProjectEntry entry)
+            OpenProjectFromPath(entry.FilePath);
+    }
+
+    private void OnWorkspaceRemoveSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (WorkspaceProjectsList.SelectedItem is not WorkspaceProjectEntry entry) return;
+        _workspace.RemoveProject(entry.FilePath, deleteFile: false);
+        RefreshWorkspaceList();
+        StatusText.Text = $"Removed '{entry.Name}' from workspace";
+    }
+
+    private void OnWorkspaceDeleteSelectedClick(object? sender, RoutedEventArgs e)
+    {
+        if (WorkspaceProjectsList.SelectedItem is not WorkspaceProjectEntry entry) return;
+        var isOpen = !string.IsNullOrWhiteSpace(_currentProjectPath) &&
+            string.Equals(Path.GetFullPath(_currentProjectPath), Path.GetFullPath(entry.FilePath), StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            _workspace.RemoveProject(entry.FilePath, deleteFile: true);
+            if (isOpen)
+                CloseActiveProject();
+            RefreshWorkspaceList();
+            StatusText.Text = $"Deleted project '{entry.Name}'";
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Delete failed: {ex.Message}";
+        }
+    }
+
+    private void OnWorkspaceRefreshClick(object? sender, RoutedEventArgs e)
+    {
+        _workspace.Refresh();
+        RefreshWorkspaceList();
+        StatusText.Text = $"Workspace refreshed ({_workspace.Projects.Count} project(s))";
+    }
+
+    private void OpenProjectFromPath(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                _workspace.Refresh();
+                RefreshWorkspaceList();
+                StatusText.Text = $"Project file not found: {path}";
+                return;
+            }
+
+            var loaded = ProjectSerializer.Load(path);
+            _workspace.RegisterProject(loaded.Name, path);
+            RefreshWorkspaceList();
+            StartupOverlay.IsVisible = false;
+            LoadProject(loaded, path);
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Open failed: {ex.Message}";
+        }
+    }
+
+    private void CloseActiveProject()
+    {
+        CommitInlineRename(false);
+        _hasActiveProject = false;
+        _currentProjectPath = null;
+        _project = new ProjectModel();
+        _commands.Clear();
+        _openDiagrams = [];
+        _activeDiagram = null;
+        _selectedElement = null;
+        _selectedNode = null;
+        _selectedEdge = null;
+        _clipboard.Clear();
+
+        CanvasControl.Project = null;
+        CanvasControl.Diagram = null;
+        CanvasControl.ActiveTool = null;
+        CanvasControl.ClearSelection(false);
+        MinimapControl.Project = null;
+        MinimapControl.Diagram = null;
+
+        ModelTab.IsVisible = false;
+        DiagramsTab.IsVisible = false;
+        LeftPane.SelectedItem = WorkspaceTab;
+
+        Title = "ModelioClone";
+        UpdateProjectActionState();
+        RefreshAllViews();
+        BuildPalette();
+        StatusText.Text = "Workspace ready — double-click a project to open.";
+    }
+
+    private void UpdateProjectActionState()
+    {
+        SaveBtn.IsEnabled = _hasActiveProject;
+        NewDiagramBtn.IsEnabled = _hasActiveProject;
+        LayoutBtn.IsEnabled = _hasActiveProject;
+        SaveProjectMenuItem.IsEnabled = _hasActiveProject;
+        CloseProjectMenuItem.IsEnabled = _hasActiveProject;
+        ExportPngMenuItem.IsEnabled = _hasActiveProject;
+    }
+
+    private void OnCloseProjectClick(object? sender, RoutedEventArgs e) =>
+        CloseActiveProject();
 
     private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
     {
@@ -134,17 +273,9 @@ public partial class MainWindow : Window
         RefreshAllViews();
     }
 
-    private async void OnCanvasPropertiesClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedNode is null) return;
-        var elem = _project.FindElement(_selectedNode.ElementId);
-        if (elem is not null)
-            await OpenElementEditionAsync(elem, _selectedNode);
-    }
-
     private async void OnTreeEditElementClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null) return;
+        if (!_hasActiveProject || _selectedElement is null) return;
         var node = _activeDiagram?.Nodes.FirstOrDefault(n => n.ElementId == _selectedElement.Id);
         await OpenElementEditionAsync(_selectedElement, node);
     }
@@ -236,38 +367,6 @@ public partial class MainWindow : Window
     {
         if (e.Source == InlineRenameLayer)
             CommitInlineRename(true);
-    }
-
-    private void OnCanvasRenameClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedNode is not null)
-            BeginInlineRename(_selectedNode);
-    }
-
-    private void OnAddPartitionLaneClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedNode is null) return;
-        var container = _project.FindElement(_selectedNode.ElementId);
-        if (container?.ElementType is not ("uml:Partition" or "uml:HorizontalPartition")) return;
-
-        var lane = new ModelElement
-        {
-            Name = $"Partition{container.Children.Count}",
-            ElementType = container.ElementType
-        };
-        _commands.Execute(new AddElementCommand(_project, container.Id, lane));
-        StatusText.Text = $"Added lane '{lane.Name}'";
-    }
-
-    private void OnRemovePartitionLaneClick(object? sender, RoutedEventArgs e)
-    {
-        if (_selectedNode is null) return;
-        var container = _project.FindElement(_selectedNode.ElementId);
-        if (container?.ElementType is not ("uml:Partition" or "uml:HorizontalPartition") || container.Children.Count <= 1) return;
-
-        var last = container.Children[^1];
-        _commands.Execute(new RemoveElementCommand(_project, last.Id));
-        StatusText.Text = $"Removed lane '{last.Name}'";
     }
 
     private void OpenRenameDiagramOverlay(Diagram diagram)
@@ -388,10 +487,21 @@ public partial class MainWindow : Window
         return project;
     }
 
+    private string SuggestNextProjectName()
+    {
+        var idx = 1;
+        while (_workspace.Projects.Any(p => string.Equals(p.Name, $"Project{idx}", StringComparison.OrdinalIgnoreCase)))
+            idx++;
+        return $"Project{idx}";
+    }
+
     private void ShowStartupOverlay(bool allowCancel)
     {
         StartupErrorText.IsVisible = false;
         StartupCancelBtn.IsVisible = allowCancel;
+        StartupProjectNameBox.Text = SuggestNextProjectName();
+        if (string.IsNullOrWhiteSpace(StartupFolderBox.Text))
+            StartupFolderBox.Text = _workspace.WorkspaceFolder;
         StartupOverlay.IsVisible = true;
     }
 
@@ -411,22 +521,25 @@ public partial class MainWindow : Window
     private void OnStartupCreateClick(object? sender, RoutedEventArgs e)
     {
         var rawName = StartupProjectNameBox.Text?.Trim();
-        var projectName = string.IsNullOrWhiteSpace(rawName) ? "MyUmlProject" : rawName;
-        var folder = StartupFolderBox.Text?.Trim();
-
-        if (string.IsNullOrWhiteSpace(folder))
-        {
-            StartupErrorText.Text = "Please choose a destination folder before creating the project.";
-            StartupErrorText.IsVisible = true;
-            return;
-        }
+        var projectName = string.IsNullOrWhiteSpace(rawName) ? SuggestNextProjectName() : rawName;
+        var folder = string.IsNullOrWhiteSpace(StartupFolderBox.Text)
+            ? _workspace.WorkspaceFolder
+            : StartupFolderBox.Text.Trim();
 
         try
         {
             Directory.CreateDirectory(folder);
             var safeFileName = string.Concat(projectName.Split(Path.GetInvalidFileNameChars())).Trim();
             if (string.IsNullOrWhiteSpace(safeFileName))
-                safeFileName = "MyUmlProject";
+                safeFileName = "Project1";
+
+            var filePath = Path.Combine(folder, $"{safeFileName}.mproj");
+            if (File.Exists(filePath))
+            {
+                StartupErrorText.Text = $"A project named '{safeFileName}' already exists in this folder.";
+                StartupErrorText.IsVisible = true;
+                return;
+            }
 
             var idx = Math.Clamp(StartupDiagramTypeBox.SelectedIndex, 0, Math.Max(0, _startupDiagramDefs.Count - 1));
             var diagramType = _startupDiagramDefs.Count > 0
@@ -434,13 +547,14 @@ public partial class MainWindow : Window
                 : "uml:ClassDiagram";
 
             var project = CreateEmptyProject(projectName, diagramType);
-            var filePath = Path.Combine(folder, $"{safeFileName}.mproj");
             ProjectSerializer.Save(project, filePath);
 
-            _hasActiveProject = true;
+            _workspace.RegisterProject(projectName, filePath);
+            RefreshWorkspaceList();
+
             StartupOverlay.IsVisible = false;
             LoadProject(project, filePath);
-            StatusText.Text = $"Created empty project at {filePath}";
+            StatusText.Text = $"Created project '{projectName}' in workspace";
         }
         catch (Exception ex)
         {
@@ -452,30 +566,22 @@ public partial class MainWindow : Window
     private async void OnStartupOpenClick(object? sender, RoutedEventArgs e)
     {
         if (await OpenProjectAsync())
-        {
-            _hasActiveProject = true;
-            StartupOverlay.IsVisible = false;
-        }
-    }
-
-    private void OnStartupCancelClick(object? sender, RoutedEventArgs e)
-    {
-        if (_hasActiveProject)
             StartupOverlay.IsVisible = false;
     }
 
-    private void OnStartupCloseClick(object? sender, RoutedEventArgs e)
-    {
-        _hasActiveProject = true;
+    private void OnStartupCancelClick(object? sender, RoutedEventArgs e) =>
         StartupOverlay.IsVisible = false;
-    }
+
+    private void OnStartupCloseClick(object? sender, RoutedEventArgs e) =>
+        StartupOverlay.IsVisible = false;
 
     private void OnNewProjectClick(object? sender, RoutedEventArgs e) =>
-        ShowStartupOverlay(allowCancel: _hasActiveProject);
+        ShowStartupOverlay(allowCancel: true);
 
     private void LoadProject(ProjectModel project, string? projectPath = null)
     {
         CommitInlineRename(false);
+        _hasActiveProject = true;
         _project = project;
         _currentProjectPath = projectPath;
         _commands.Clear();
@@ -493,10 +599,15 @@ public partial class MainWindow : Window
         MinimapControl.Diagram = _activeDiagram;
 
         ModelTab.Header = _project.Name;
+        ModelTab.IsVisible = true;
+        DiagramsTab.IsVisible = true;
+        LeftPane.SelectedItem = ModelTab;
+
         Title = string.IsNullOrWhiteSpace(_currentProjectPath)
             ? $"{_project.Name} - ModelioClone"
             : $"{_project.Name} - ModelioClone ({_currentProjectPath})";
 
+        UpdateProjectActionState();
         RefreshDiagramTypesBox();
         RefreshAllViews();
         BuildPalette();
@@ -505,6 +616,8 @@ public partial class MainWindow : Window
 
     private void ValidateActiveState()
     {
+        if (!_hasActiveProject) return;
+
         _openDiagrams.RemoveAll(d => !_project.Diagrams.Contains(d));
 
         if ((_activeDiagram is not null && !_project.Diagrams.Contains(_activeDiagram)) ||
@@ -543,6 +656,22 @@ public partial class MainWindow : Window
         _isRefreshingUi = true;
         try
         {
+            if (!_hasActiveProject)
+            {
+                ModelTree.ItemsSource = Array.Empty<ModelTreeNode>();
+                DiagramsList.ItemsSource = Array.Empty<string>();
+                DiagramTabsPanel.Children.Clear();
+                CanvasControl.Project = null;
+                CanvasControl.Diagram = null;
+                CanvasControl.InvalidateVisual();
+                MinimapControl.Project = null;
+                MinimapControl.Diagram = null;
+                MinimapControl.InvalidateVisual();
+                UpdateUndoRedoUi();
+                ProjectSummaryText.Text = $"Workspace: {_workspace.Projects.Count} project(s)";
+                return;
+            }
+
             RefreshModelTree();
 
             DiagramsList.ItemsSource = _project.Diagrams.Select(d => d.Name).ToList();
@@ -780,6 +909,7 @@ public partial class MainWindow : Window
 
     private void CreateDiagramOfType(string type, string displayName)
     {
+        if (!_hasActiveProject) return;
         var ownerId = _selectedElement?.Id ?? _project.RootPackage.Id;
         var diag = new Diagram
         {
@@ -952,6 +1082,9 @@ public partial class MainWindow : Window
         if (StartupOverlay.IsVisible || RenameDiagramOverlay.IsVisible || InlineRenameLayer.IsVisible)
             return;
 
+        if (!_hasActiveProject)
+            return;
+
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
@@ -1030,7 +1163,7 @@ public partial class MainWindow : Window
 
     private void OnModelTreeSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_isRefreshingUi)
+        if (_isRefreshingUi || !_hasActiveProject)
             return;
 
         if (ModelTree.SelectedItem is ModelTreeNode treeNode)
@@ -1051,26 +1184,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnClearBendpointsClick(object? sender, RoutedEventArgs e)
+    private void OnTreeSearchTextChanged(object? sender, TextChangedEventArgs e)
     {
-        if (_selectedEdge is null) return;
-        _commands.Execute(new UpdateEdgeRoutingCommand(_selectedEdge, _selectedEdge.IsOrthogonal, []));
-        StatusText.Text = "Cleared link bendpoints";
+        if (_hasActiveProject) RefreshModelTree();
     }
 
-    private void OnToggleOrthogonalClick(object? sender, RoutedEventArgs e)
+    private void OnTreeTypeFilterChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_selectedEdge is null) return;
-        _commands.Execute(new UpdateEdgeRoutingCommand(_selectedEdge, !_selectedEdge.IsOrthogonal, []));
-        StatusText.Text = _selectedEdge.IsOrthogonal ? "Link routing: Orthogonal" : "Link routing: Straight";
+        if (_hasActiveProject) RefreshModelTree();
     }
-
-    private void OnTreeSearchTextChanged(object? sender, TextChangedEventArgs e) => RefreshModelTree();
-    private void OnTreeTypeFilterChanged(object? sender, SelectionChangedEventArgs e) => RefreshModelTree();
 
     private void OnDiagramSelected(object? sender, SelectionChangedEventArgs e)
     {
-        if (_isRefreshingUi)
+        if (_isRefreshingUi || !_hasActiveProject)
             return;
 
         var idx = DiagramsList.SelectedIndex;
@@ -1091,6 +1217,7 @@ public partial class MainWindow : Window
 
     private void OnCopyClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
         _clipboard.Clear();
         _pasteCount = 0;
 
@@ -1107,7 +1234,7 @@ public partial class MainWindow : Window
 
     private void OnPasteClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null || _clipboard.Count == 0)
+        if (!_hasActiveProject || _activeDiagram is null || _clipboard.Count == 0)
             return;
 
         _pasteCount++;
@@ -1186,7 +1313,7 @@ public partial class MainWindow : Window
 
     private void OnMaskSelectedClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null) return;
+        if (!_hasActiveProject || _activeDiagram is null) return;
 
         if (CanvasControl.SelectedEdge is not null)
         {
@@ -1209,6 +1336,8 @@ public partial class MainWindow : Window
 
     private void OnDeleteSelectedClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
+
         if (CanvasControl.SelectedEdge is not null)
         {
             var rel = _project.FindRelation(CanvasControl.SelectedEdge.RelationId);
@@ -1238,7 +1367,7 @@ public partial class MainWindow : Window
 
     private void OnCloneElementClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
+        if (!_hasActiveProject || _selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
         var parent = _project.FindParent(_selectedElement.Id) ?? _project.RootPackage;
         var clone = _selectedElement.Clone(true);
         _commands.Execute(new AddElementCommand(_project, parent.Id, clone));
@@ -1247,7 +1376,7 @@ public partial class MainWindow : Window
 
     private void OnSiblingElementClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
+        if (!_hasActiveProject || _selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
         var parent = _project.FindParent(_selectedElement.Id) ?? _project.RootPackage;
         var baseName = _selectedElement.Name.TrimEnd("0123456789".ToCharArray());
         if (string.IsNullOrEmpty(baseName)) baseName = _selectedElement.Name;
@@ -1264,7 +1393,7 @@ public partial class MainWindow : Window
 
     private void OnUnmaskElementClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null || _activeDiagram is null) return;
+        if (!_hasActiveProject || _selectedElement is null || _activeDiagram is null) return;
         if (_activeDiagram.Nodes.Any(n => n.ElementId == _selectedElement.Id))
         {
             StatusText.Text = $"'{_selectedElement.Name}' is already on this diagram.";
@@ -1285,7 +1414,7 @@ public partial class MainWindow : Window
 
     private void OnDeleteElementClick(object? sender, RoutedEventArgs e)
     {
-        if (_selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
+        if (!_hasActiveProject || _selectedElement is null || _selectedElement.Id == _project.RootPackage.Id) return;
         if (_project.FindParent(_selectedElement.Id) is null) return;
         _commands.Execute(new RemoveElementCommand(_project, _selectedElement.Id));
         StatusText.Text = "Deleted element from model.";
@@ -1293,14 +1422,14 @@ public partial class MainWindow : Window
 
     private void OnLayoutTreeClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null) return;
+        if (!_hasActiveProject || _activeDiagram is null) return;
         _commands.Execute(_layoutService.CreateLayoutCommand(_activeDiagram, LayoutMode.HierarchicalTree));
         StatusText.Text = "Applied Hierarchical Tree auto-layout.";
     }
 
     private void OnLayoutOverlapClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null) return;
+        if (!_hasActiveProject || _activeDiagram is null) return;
         _commands.Execute(_layoutService.CreateLayoutCommand(_activeDiagram, LayoutMode.RemoveOverlapsOnly));
         StatusText.Text = "Removed overlapping nodes.";
     }
@@ -1357,6 +1486,7 @@ public partial class MainWindow : Window
 
     private void OnRunAuditClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
         _lastAuditIssues = _auditService.RunAudit(_project);
         AuditList.ItemsSource = _lastAuditIssues.Count == 0
             ? new[] { "No issues found. Model is consistent." }
@@ -1374,6 +1504,7 @@ public partial class MainWindow : Window
 
     private void JumpToElement(Guid elementId)
     {
+        if (!_hasActiveProject) return;
         _selectedEdge = null;
         _selectedElement = _project.FindElement(elementId);
         var hostDiagram = _project.Diagrams.FirstOrDefault(d => d.Nodes.Any(n => n.ElementId == elementId));
@@ -1388,6 +1519,7 @@ public partial class MainWindow : Window
 
     private void OnRunQueryClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
         var filter = new VisualQueryFilter
         {
             ElementType = QueryTypeBox.Text,
@@ -1419,6 +1551,7 @@ public partial class MainWindow : Window
 
     private void OnRunScriptClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
         var result = _pythonService.Execute(
             PythonCodeBox.Text ?? string.Empty,
             _project,
@@ -1435,11 +1568,15 @@ public partial class MainWindow : Window
 
     private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
     {
+        if (!_hasActiveProject) return;
+
         if (!string.IsNullOrWhiteSpace(_currentProjectPath))
         {
             try
             {
                 ProjectSerializer.Save(_project, _currentProjectPath);
+                _workspace.RegisterProject(_project.Name, _currentProjectPath);
+                RefreshWorkspaceList();
                 StatusText.Text = $"Saved to {_currentProjectPath}";
                 return;
             }
@@ -1470,6 +1607,8 @@ public partial class MainWindow : Window
             if (file is null) return;
             _currentProjectPath = file.Path.LocalPath;
             ProjectSerializer.Save(_project, _currentProjectPath);
+            _workspace.RegisterProject(_project.Name, _currentProjectPath);
+            RefreshWorkspaceList();
             Title = $"{_project.Name} - ModelioClone ({_currentProjectPath})";
             StatusText.Text = $"Saved to {_currentProjectPath}";
         }
@@ -1491,10 +1630,8 @@ public partial class MainWindow : Window
             });
             if (files.Count == 0) return false;
             var path = files[0].Path.LocalPath;
-            _hasActiveProject = true;
-            StartupOverlay.IsVisible = false;
-            LoadProject(ProjectSerializer.Load(path), path);
-            return true;
+            OpenProjectFromPath(path);
+            return _hasActiveProject;
         }
         catch (Exception ex)
         {
@@ -1505,7 +1642,7 @@ public partial class MainWindow : Window
 
     private async void OnExportPngClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeDiagram is null) return;
+        if (!_hasActiveProject || _activeDiagram is null) return;
         try
         {
             var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions

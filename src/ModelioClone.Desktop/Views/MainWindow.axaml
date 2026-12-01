@@ -12,9 +12,10 @@
 				<MenuItem Header="_File">
 					<MenuItem Header="New Project..." Click="OnNewProjectClick" />
 					<MenuItem Header="Open Project..." Click="OnOpenProjectClick" />
-					<MenuItem Header="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
+					<MenuItem x:Name="CloseProjectMenuItem" Header="Close Project" Click="OnCloseProjectClick" />
+					<MenuItem x:Name="SaveProjectMenuItem" Header="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
 					<Separator />
-					<MenuItem Header="Export Diagram as PNG..." Click="OnExportPngClick" />
+					<MenuItem x:Name="ExportPngMenuItem" Header="Export Diagram as PNG..." Click="OnExportPngClick" />
 				</MenuItem>
 
 				<MenuItem Header="_Edit">
@@ -45,7 +46,7 @@
 
 			<Border DockPanel.Dock="Top" Background="#ECEEF2" Padding="8,4" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1">
 				<StackPanel Orientation="Horizontal" Spacing="5">
-					<Button Classes="tool" Content="Save" ToolTip.Tip="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
+					<Button x:Name="SaveBtn" Classes="tool" Content="Save" ToolTip.Tip="Save Project (Ctrl+S)" Click="OnSaveProjectClick" />
 					<Button x:Name="UndoBtn" Classes="tool" Content="↶" ToolTip.Tip="Undo (Ctrl+Z)" Click="OnUndoClick" />
 					<Button x:Name="RedoBtn" Classes="tool" Content="↷" ToolTip.Tip="Redo (Ctrl+Y)" Click="OnRedoClick" />
 
@@ -55,7 +56,7 @@
 
 					<Border Width="1" Background="#B8C0CC" Margin="4,2" />
 
-					<Button Classes="tool" Content="Layout ▾" ToolTip.Tip="Automatic Diagram Layout">
+					<Button x:Name="LayoutBtn" Classes="tool" Content="Layout ▾" ToolTip.Tip="Automatic Diagram Layout">
 						<Button.Flyout>
 							<MenuFlyout>
 								<MenuItem Header="Hierarchical Tree" Click="OnLayoutTreeClick" />
@@ -80,7 +81,64 @@
 
 					<Grid x:Name="LeftSplitGrid" Grid.Column="0" RowDefinitions="*,4,160" Background="#FFFFFF">
 						<TabControl x:Name="LeftPane" Grid.Row="0" Background="#FFFFFF">
-							<TabItem x:Name="ModelTab" Header="Model">
+							<TabItem x:Name="WorkspaceTab">
+								<TabItem.Header>
+									<StackPanel Orientation="Horizontal" Spacing="5">
+										<controls:ModelioIcon IconKey="workspace:Tab" Width="15" Height="15" VerticalAlignment="Center" />
+										<TextBlock Text="Workspace" FontSize="12" VerticalAlignment="Center" />
+									</StackPanel>
+								</TabItem.Header>
+								<DockPanel Background="#FFFFFF">
+									<Border DockPanel.Dock="Top" Background="#F4F5F7" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="4,3">
+										<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+											<Button Padding="5,3" Background="Transparent" BorderThickness="0"
+													ToolTip.Tip="Create a new project" Click="OnNewProjectClick">
+												<controls:ModelioIcon IconKey="workspace:New" Width="18" Height="16" />
+											</Button>
+											<Button Padding="5,3" Background="Transparent" BorderThickness="0"
+													ToolTip.Tip="Open existing project..." Click="OnOpenProjectClick">
+												<controls:ModelioIcon IconKey="workspace:Import" Width="18" Height="16" />
+											</Button>
+											<Border Width="1" Background="#CBD5E1" Margin="2,2" />
+											<Button Padding="5,3" Background="Transparent" BorderThickness="0"
+													ToolTip.Tip="Refresh workspace" Click="OnWorkspaceRefreshClick">
+												<controls:ModelioIcon IconKey="workspace:Refresh" Width="16" Height="16" />
+											</Button>
+										</StackPanel>
+									</Border>
+
+									<Grid>
+										<ListBox x:Name="WorkspaceProjectsList" Background="#FFFFFF" BorderThickness="0" Padding="4"
+												 DoubleTapped="OnWorkspaceProjectDoubleTapped">
+											<ListBox.ContextMenu>
+												<ContextMenu>
+													<MenuItem Header="Open Project" Click="OnWorkspaceOpenSelectedClick" />
+													<Separator />
+													<MenuItem Header="Remove from Workspace" Click="OnWorkspaceRemoveSelectedClick" />
+													<MenuItem Header="Delete Project File" Click="OnWorkspaceDeleteSelectedClick" />
+												</ContextMenu>
+											</ListBox.ContextMenu>
+											<ListBox.ItemTemplate>
+												<DataTemplate DataType="local:WorkspaceProjectEntry">
+													<StackPanel Orientation="Horizontal" Spacing="8" Margin="2,3"
+																ToolTip.Tip="{Binding FilePath}">
+														<controls:ModelioIcon IconKey="workspace:Folder" Width="18" Height="16" VerticalAlignment="Center" />
+														<TextBlock Text="{Binding Name}" FontSize="12.5" VerticalAlignment="Center" Foreground="#0F172A" />
+													</StackPanel>
+												</DataTemplate>
+											</ListBox.ItemTemplate>
+										</ListBox>
+
+										<TextBlock x:Name="WorkspaceEmptyText"
+												   Text="No projects in workspace yet.&#x0a;Click the + folder icon above to create one."
+												   FontSize="12" Foreground="#64748B" TextWrapping="Wrap"
+												   HorizontalAlignment="Center" VerticalAlignment="Center"
+												   TextAlignment="Center" Margin="16" IsVisible="False" />
+									</Grid>
+								</DockPanel>
+							</TabItem>
+
+							<TabItem x:Name="ModelTab" Header="Model" IsVisible="False">
 								<DockPanel Margin="4">
 									<StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,5">
 										<TextBox x:Name="TreeSearchBox" PlaceholderText="Search..." FontSize="12"
@@ -114,7 +172,7 @@
 								</DockPanel>
 							</TabItem>
 
-							<TabItem Header="Diagrams">
+							<TabItem x:Name="DiagramsTab" Header="Diagrams" IsVisible="False">
 								<ListBox x:Name="DiagramsList" Margin="4" SelectionChanged="OnDiagramSelected">
 									<ListBox.ContextMenu>
 										<ContextMenu>
@@ -244,7 +302,7 @@
 			</Grid>
 		</DockPanel>
 
-		<Border x:Name="StartupOverlay" Background="#A00F172A" IsVisible="True">
+		<Border x:Name="StartupOverlay" Background="#A00F172A" IsVisible="False">
 			<Border Width="470" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
 					CornerRadius="8" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center"
 					BoxShadow="0 12 32 0 #40000000">
@@ -262,7 +320,7 @@
 
 					<StackPanel Spacing="4">
 						<TextBlock Text="Project Name" FontWeight="SemiBold" FontSize="12" />
-						<TextBox x:Name="StartupProjectNameBox" Text="MyUmlProject" PlaceholderText="Project name..." />
+						<TextBox x:Name="StartupProjectNameBox" Text="Project1" PlaceholderText="Project name..." />
 					</StackPanel>
 
 					<StackPanel Spacing="4">
