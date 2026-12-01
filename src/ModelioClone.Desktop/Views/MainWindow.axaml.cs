@@ -766,6 +766,7 @@ public partial class MainWindow : Window
 
     private static string GetDiagramIconKey(string diagramType) => diagramType switch
     {
+        "uml:UseCaseDiagram" => "diagram:UseCase",
         "uml:ActivityDiagram" => "diagram:Activity",
         "uml:SequenceDiagram" => "diagram:Sequence",
         "uml:StateDiagram" => "diagram:State",
@@ -775,7 +776,7 @@ public partial class MainWindow : Window
     private static int GetElementSortOrder(string elementType) => elementType switch
     {
         "uml:Package" or "uml:Partition" or "uml:HorizontalPartition"
-            or "uml:CombinedFragment" or "uml:CompositeState" => 0,
+            or "uml:SystemBoundary" or "uml:CombinedFragment" or "uml:CompositeState" => 0,
         "uml:Note" or "uml:Constraint" => 2,
         _ => 1
     };

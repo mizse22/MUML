@@ -13,6 +13,7 @@ public sealed class UmlModule : IModelingModule
     [
         "uml:Package", "uml:Class", "uml:Interface", "uml:Enum", "uml:DataType",
         "uml:Note", "uml:Constraint",
+        "uml:UseCase", "uml:SystemBoundary",
         "uml:Lifeline", "uml:Actor", "uml:ExecutionSpec", "uml:CombinedFragment", "uml:InteractionUse",
         "uml:ActivityInitial", "uml:Action", "uml:Decision", "uml:ForkJoin", "uml:ActivityFinal", "uml:FlowFinal",
         "uml:SendSignal", "uml:AcceptEvent", "uml:TimeEvent", "uml:ObjectNode", "uml:DataStore",
@@ -25,6 +26,7 @@ public sealed class UmlModule : IModelingModule
     [
         "uml:Association", "uml:DirectedAssociation", "uml:Aggregation", "uml:Composition",
         "uml:Generalization", "uml:Realization", "uml:Dependency",
+        "uml:Include", "uml:Extend",
         "uml:Message", "uml:AsyncMessage", "uml:ReturnMessage", "uml:CreateMessage", "uml:DestroyMessage", "uml:SelfMessage",
         "uml:ControlFlow", "uml:ObjectFlow", "uml:Transition"
     ];
@@ -48,6 +50,23 @@ public sealed class UmlModule : IModelingModule
                 new PaletteItem("gen", "Generalization", "Class model", "uml:Generalization", true, "▷"),
                 new PaletteItem("real", "Realization", "Class model", "uml:Realization", true, "⇢"),
                 new PaletteItem("dep", "Dependency", "Class model", "uml:Dependency", true, "⇢"),
+                new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
+                new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
+            ]),
+        new DiagramDefinition(
+            "uml:UseCaseDiagram",
+            "Use Case diagram",
+            "uml",
+            [
+                new PaletteItem("ucactor", "Actor", "Use Case model", "uml:Actor", false, "A"),
+                new PaletteItem("uc", "Use Case", "Use Case model", "uml:UseCase", false, "U"),
+                new PaletteItem("sys", "System Boundary", "Use Case model", "uml:SystemBoundary", false, "B"),
+                new PaletteItem("ucpkg", "Package", "Use Case model", "uml:Package", false, "P"),
+                new PaletteItem("ucassoc", "Association", "Use Case model", "uml:Association", true, "—"),
+                new PaletteItem("inc", "Include", "Use Case model", "uml:Include", true, "«i»"),
+                new PaletteItem("ext", "Extend", "Use Case model", "uml:Extend", true, "«e»"),
+                new PaletteItem("ucgen", "Generalization", "Use Case model", "uml:Generalization", true, "▷"),
+                new PaletteItem("ucdep", "Dependency", "Use Case model", "uml:Dependency", true, "⇢"),
                 new PaletteItem("note", "Note", "Common", "uml:Note", false, "N"),
                 new PaletteItem("cons", "Constraint", "Common", "uml:Constraint", false, "{c}")
             ]),
@@ -131,6 +150,8 @@ public sealed class UmlModule : IModelingModule
         "uml:Package" => new SymbolStyle { FillColor = "#FFFFF8DC", StrokeColor = "#FFA67C2E" },
         "uml:Note" => new SymbolStyle { FillColor = "#FFFFF9C4", StrokeColor = "#FFC9A227" },
         "uml:Constraint" => new SymbolStyle { FillColor = "#FFF8FAFC", StrokeColor = "#FF64748B", IsDashed = true },
+        "uml:UseCase" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
+        "uml:SystemBoundary" => new SymbolStyle { FillColor = "#18FFF8DC", StrokeColor = "#FF8C6D1F" },
         "uml:Lifeline" => new SymbolStyle { FillColor = "#FFFFFCE8", StrokeColor = "#FF9C7A2C" },
         "uml:Actor" => new SymbolStyle { FillColor = "#FFFFFFFF", StrokeColor = "#FF7C5E1A" },
         "uml:ExecutionSpec" => new SymbolStyle { FillColor = "#FFFFF4C2", StrokeColor = "#FF9C7A2C" },

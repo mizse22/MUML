@@ -119,6 +119,16 @@ public sealed class ModelioIcon : Control
                 ctx.DrawRectangle(BlueStroke, null, new Rect(2, 3, w - 4, 4));
                 break;
 
+            case "diagram:UseCase":
+                ctx.DrawRectangle(Brushes.White, pBlue, new Rect(2, 2, w - 4, h - 4), 1, 1);
+                ctx.DrawEllipse(BlueFill, new Pen(BlueStroke, 0.9), new Point(w - 6.2, h / 2), 3.1, 2.1);
+                ctx.DrawEllipse(Brushes.White, new Pen(BlueStroke, 0.9), new Point(5.2, 5.2), 1.3, 1.3);
+                ctx.DrawLine(new Pen(BlueStroke, 0.9), new Point(5.2, 6.5), new Point(5.2, 10.2));
+                ctx.DrawLine(new Pen(BlueStroke, 0.9), new Point(3.6, 8), new Point(6.8, 8));
+                ctx.DrawLine(new Pen(BlueStroke, 0.9), new Point(5.2, 10.2), new Point(3.8, 12.2));
+                ctx.DrawLine(new Pen(BlueStroke, 0.9), new Point(5.2, 10.2), new Point(6.6, 12.2));
+                break;
+
             case "diagram:Class" or "diagram:Activity" or "diagram:Sequence" or "diagram:State":
                 ctx.DrawRectangle(Brushes.White, pBlue, new Rect(2, 2, w - 4, h - 4), 1, 1);
                 ctx.DrawRectangle(BlueFill, new Pen(BlueStroke, 0.9), new Rect(4, 4, 5, 4));
@@ -149,6 +159,28 @@ public sealed class ModelioIcon : Control
             case "uml:DataType":
                 ctx.DrawRectangle(GoldFill, p, new Rect(2, 3, w - 4, h - 6));
                 DrawMiniText(ctx, "T", w, h, GoldStroke, 9);
+                break;
+
+            case "uml:UseCase":
+                ctx.DrawEllipse(GoldFill, p, new Point(w / 2, h / 2), 6.5, 4.5);
+                break;
+
+            case "uml:SystemBoundary":
+                ctx.DrawRectangle(GoldFill, p, new Rect(2, 2, w - 4, h - 4));
+                ctx.DrawLine(p, new Point(2, 6), new Point(w - 2, 6));
+                ctx.DrawEllipse(Brushes.White, new Pen(GoldStroke, 1), new Point(w / 2, h / 2 + 2), 4, 2.5);
+                break;
+
+            case "uml:Include":
+                ctx.DrawLine(pDash, new Point(2, h - 4.5), new Point(w - 3, h - 4.5));
+                DrawArrow(ctx, new Point(2, h - 4.5), new Point(w - 2.5, h - 4.5), p);
+                DrawMiniText(ctx, "«i»", w, 9, GoldStroke, 7);
+                break;
+
+            case "uml:Extend":
+                ctx.DrawLine(pDash, new Point(2, h - 4.5), new Point(w - 3, h - 4.5));
+                DrawArrow(ctx, new Point(2, h - 4.5), new Point(w - 2.5, h - 4.5), p);
+                DrawMiniText(ctx, "«e»", w, 9, GoldStroke, 7);
                 break;
 
             case "uml:Note":

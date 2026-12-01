@@ -333,6 +333,24 @@ public sealed class DiagramCanvas : Control
                 }
                 break;
 
+            case "uml:UseCase":
+                context.DrawEllipse(fill, pen, rect.Center, rect.Width / 2, rect.Height / 2);
+                if (!string.IsNullOrWhiteSpace(elem?.Stereotype))
+                {
+                    DrawSingleLine(context, $"«{elem.Stereotype}»", rect.X + 14, rect.Center.Y - node.Style.FontSize - 4, rect.Width - 28, textBrush, 10, false, false, false, true);
+                    DrawSingleLine(context, elem.Name, rect.X + 14, rect.Center.Y - 2, rect.Width - 28, textBrush, node.Style.FontSize, true, elem.IsAbstract, false, true);
+                }
+                else
+                {
+                    DrawSingleLine(context, elem?.Name ?? "UseCase", rect.X + 14, rect.Center.Y - node.Style.FontSize / 2 - 2, rect.Width - 28, textBrush, node.Style.FontSize, true, elem?.IsAbstract == true, false, true);
+                }
+                break;
+
+            case "uml:SystemBoundary":
+                context.DrawRectangle(fill, pen, rect, 2, 2);
+                DrawSingleLine(context, elem?.Name ?? "System", rect.X + 10, rect.Y + 8, rect.Width - 20, textBrush, node.Style.FontSize, true, false, false, true);
+                break;
+
             case "uml:Lifeline":
                 var headerH = Math.Min(36, rect.Height * 0.3);
                 var headerRect = new Rect(rect.X, rect.Y, rect.Width, headerH);
@@ -774,10 +792,10 @@ public sealed class DiagramCanvas : Control
             var pts = new List<Point>(edge.Waypoints.Count + 2);
             var firstWp = new Point(edge.Waypoints[0].X, edge.Waypoints[0].Y);
             var lastWp = new Point(edge.Waypoints[^1].X, edge.Waypoints[^1].Y);
-            pts.Add(IntersectRect(src, firstWp));
+            pts.Add(IntersectNode(src, firstWp));
             foreach (var wp in edge.Waypoints)
                 pts.Add(new Point(wp.X, wp.Y));
-            pts.Add(IntersectRect(dst, lastWp));
+            pts.Add(IntersectNode(dst, lastWp));
             return pts;
         }
 
@@ -785,7 +803,7 @@ public sealed class DiagramCanvas : Control
         var c2 = GetCenter(dst);
 
         if (!edge.IsOrthogonal)
-            return [IntersectRect(src, c2), IntersectRect(dst, c1)];
+            return [IntersectNode(src, c2), IntersectNode(dst, c1)];
 
         var dx = c2.X - c1.X;
         var dy = c2.Y - c1.Y;
@@ -820,7 +838,8 @@ public sealed class DiagramCanvas : Control
         var isSelected = !isExport && SelectedEdge == edge;
 
         bool dashed = edge.Style.IsDashed || relType is
-            "uml:Realization" or "uml:Dependency" or "uml:ReturnMessage" or "uml:CreateMessage" or "uml:ObjectFlow";
+            "uml:Realization" or "uml:Dependency" or "uml:Include" or "uml:Extend"
+            or "uml:ReturnMessage" or "uml:CreateMessage" or "uml:ObjectFlow";
 
         var stroke = isSelected ? Brushes.DodgerBlue : ParseBrush(edge.Style.StrokeColor, "#FF5C430D");
         var pen = new Pen(stroke, isSelected ? 2.2 : 1.4, dashed ? DashStyle.Dash : null);
@@ -873,11 +892,15 @@ public sealed class DiagramCanvas : Control
             DrawOpenArrow(context, dstFrom, dstTo, pen);
         }
 
-        var centerLabel = relType == "uml:CreateMessage"
-            ? $"«create» {rel?.Name}".Trim()
-            : !string.IsNullOrWhiteSpace(rel?.Stereotype)
+        var centerLabel = relType switch
+        {
+            "uml:CreateMessage" => $"«create» {rel?.Name}".Trim(),
+            "uml:Include" => $"«include» {rel?.Name}".Trim(),
+            "uml:Extend" => $"«extend» {rel?.Name}".Trim(),
+            _ => !string.IsNullOrWhiteSpace(rel?.Stereotype)
                 ? $"«{rel.Stereotype}» {rel.Name}".Trim()
-                : rel?.Name ?? string.Empty;
+                : rel?.Name ?? string.Empty
+        };
 
         if (!string.IsNullOrWhiteSpace(centerLabel))
         {
@@ -1063,6 +1086,7 @@ public sealed class DiagramCanvas : Control
                     "uml:CombinedFragment" => "alt",
                     "uml:InteractionUse" => "RefInteraction",
                     "uml:Constraint" => "constraint",
+                    "uml:SystemBoundary" => "System",
                     _ => ActiveTool.Label.Replace(" ", string.Empty).Replace("/", string.Empty)
                 };
 
@@ -1286,12 +1310,13 @@ public sealed class DiagramCanvas : Control
         };
 
         var isSeq = IsSequenceMessage(relType);
+        var isUseCase = Diagram?.DiagramType == "uml:UseCaseDiagram";
         var edge = new DiagramEdge
         {
             RelationId = rel.Id,
             SourceNodeId = src.Id,
             TargetNodeId = dst.Id,
-            IsOrthogonal = !isSeq
+            IsOrthogonal = !isSeq && !isUseCase
         };
 
         if (isSeq)
@@ -1614,7 +1639,8 @@ public sealed class DiagramCanvas : Control
     }
 
     private static bool IsContainerType(string? elementType) =>
-        elementType is "uml:Partition" or "uml:HorizontalPartition" or "uml:CombinedFragment" or "uml:CompositeState" or "uml:Package";
+        elementType is "uml:Partition" or "uml:HorizontalPartition" or "uml:SystemBoundary"
+            or "uml:CombinedFragment" or "uml:CompositeState" or "uml:Package";
 
     private static (double W, double H, int Z) GetDefaultNodeLayout(string elementType, string diagramType) => elementType switch
     {
@@ -1628,6 +1654,8 @@ public sealed class DiagramCanvas : Control
         "uml:ObjectNode" or "uml:DataStore" => (130, 52, 1),
         "uml:Partition" => (440, 380, -10),
         "uml:HorizontalPartition" => (460, 360, -10),
+        "uml:UseCase" => (150, 66, 1),
+        "uml:SystemBoundary" => (320, 400, -10),
         "uml:Lifeline" => (130, 340, 0),
         "uml:ExecutionSpec" => (14, 70, 5),
         "uml:CombinedFragment" => (320, 160, -5),
@@ -1711,12 +1739,22 @@ public sealed class DiagramCanvas : Control
     private static Rect NormalizeRect(Point a, Point b) =>
         new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
 
-    private static Point IntersectRect(DiagramNode node, Point toward)
+    private Point IntersectNode(DiagramNode node, Point toward)
     {
         var c = GetCenter(node);
         var dx = toward.X - c.X;
         var dy = toward.Y - c.Y;
         if (Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01) return c;
+
+        var elemType = Project?.FindElement(node.ElementId)?.ElementType;
+        if (elemType == "uml:UseCase")
+        {
+            var rx = Math.Max(1, node.Width / 2);
+            var ry = Math.Max(1, node.Height / 2);
+            var norm = Math.Sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry));
+            if (norm > 0.0001)
+                return new Point(c.X + dx / norm, c.Y + dy / norm);
+        }
 
         var scaleX = Math.Abs(dx) > 0.01 ? (node.Width / 2) / Math.Abs(dx) : double.MaxValue;
         var scaleY = Math.Abs(dy) > 0.01 ? (node.Height / 2) / Math.Abs(dy) : double.MaxValue;
