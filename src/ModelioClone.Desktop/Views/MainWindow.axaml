@@ -364,5 +364,24 @@
 				</StackPanel>
 			</Border>
 		</Border>
+
+		<Border x:Name="UnsavedChangesOverlay" Background="#900F172A" IsVisible="False">
+			<Border Width="420" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
+					CornerRadius="8" Padding="22" HorizontalAlignment="Center" VerticalAlignment="Center"
+					BoxShadow="0 12 32 0 #40000000">
+				<StackPanel Spacing="14">
+					<TextBlock Text="Unsaved Changes" FontSize="17" FontWeight="Bold" Foreground="#0F172A" />
+					<TextBlock x:Name="UnsavedChangesMessage"
+							   Text="Do you want to save changes to the current project?"
+							   FontSize="12.5" Foreground="#334155" TextWrapping="Wrap" />
+					<StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+						<Button Classes="tool" Content="Cancel" Click="OnUnsavedCancelClick" />
+						<Button Classes="tool" Content="Don't Save" Click="OnUnsavedDontSaveClick" />
+						<Button Classes="tool" Content="Save" Background="#2563EB" Foreground="#FFFFFF"
+								Click="OnUnsavedSaveClick" />
+					</StackPanel>
+				</StackPanel>
+			</Border>
+		</Border>
 	</Grid>
 </Window>

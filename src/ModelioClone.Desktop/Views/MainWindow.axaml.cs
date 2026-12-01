@@ -58,6 +58,13 @@ public sealed class ModelTreeNode : INotifyPropertyChanged
 
 public partial class MainWindow : Window
 {
+    private enum UnsavedChoice
+    {
+        Save,
+        DontSave,
+        Cancel
+    }
+
     private static readonly Guid UnassignedFolderKey = new("11111111-1111-1111-1111-111111111111");
 
     private readonly ModuleRegistry _registry = new();
@@ -83,9 +90,12 @@ public partial class MainWindow : Window
     private IReadOnlyList<AuditIssue> _lastAuditIssues = [];
     private IReadOnlyList<ModelElement> _lastQueryResults = [];
     private List<(ModelElement Element, DiagramNode Node)> _clipboard = [];
+    private TaskCompletionSource<UnsavedChoice>? _unsavedPromptTcs;
     private int _pasteCount;
     private bool _isRefreshingUi;
     private bool _hasActiveProject;
+    private bool _isDirty;
+    private bool _allowClose;
     private string? _currentProjectPath;
 
     public MainWindow()
@@ -98,7 +108,9 @@ public partial class MainWindow : Window
 
         _commands.StateChanged += () =>
         {
+            if (!_hasActiveProject) return;
             _project.ModifiedUtc = DateTime.UtcNow;
+            MarkDirty(true);
             ValidateActiveState();
             UpdateUndoRedoUi();
             RefreshAllViews();
@@ -139,6 +151,88 @@ public partial class MainWindow : Window
         UpdateViewMenuHeaders();
         CloseActiveProject();
         RefreshWorkspaceList();
+    }
+
+    private void MarkDirty(bool dirty)
+    {
+        if (_isDirty == dirty && _hasActiveProject)
+        {
+            UpdateWindowTitle();
+            return;
+        }
+        _isDirty = _hasActiveProject && dirty;
+        UpdateWindowTitle();
+    }
+
+    private void UpdateWindowTitle()
+    {
+        if (!_hasActiveProject)
+        {
+            Title = "ModelioClone";
+            return;
+        }
+
+        var star = _isDirty ? "*" : string.Empty;
+        ModelTab.Header = $"{star}{_project.Name}";
+        var displayLocation = !string.IsNullOrWhiteSpace(_currentProjectPath)
+            ? Path.GetDirectoryName(_currentProjectPath)
+            : null;
+        Title = string.IsNullOrWhiteSpace(displayLocation)
+            ? $"{star}{_project.Name} - ModelioClone"
+            : $"{star}{_project.Name} - ModelioClone ({displayLocation})";
+    }
+
+    private async Task<bool> ConfirmSaveIfDirtyAsync(string actionDescription)
+    {
+        if (!_hasActiveProject || !_isDirty)
+            return true;
+
+        if (_unsavedPromptTcs is not null)
+            return false;
+
+        UnsavedChangesMessage.Text = $"Save changes to '{_project.Name}' before {actionDescription}?";
+        UnsavedChangesOverlay.IsVisible = true;
+        _unsavedPromptTcs = new TaskCompletionSource<UnsavedChoice>();
+        var choice = await _unsavedPromptTcs.Task;
+        _unsavedPromptTcs = null;
+        UnsavedChangesOverlay.IsVisible = false;
+
+        return choice switch
+        {
+            UnsavedChoice.Save => await SaveCurrentProjectAsync(),
+            UnsavedChoice.DontSave => true,
+            _ => false
+        };
+    }
+
+    private void OnUnsavedSaveClick(object? sender, RoutedEventArgs e) =>
+        _unsavedPromptTcs?.TrySetResult(UnsavedChoice.Save);
+
+    private void OnUnsavedDontSaveClick(object? sender, RoutedEventArgs e) =>
+        _unsavedPromptTcs?.TrySetResult(UnsavedChoice.DontSave);
+
+    private void OnUnsavedCancelClick(object? sender, RoutedEventArgs e) =>
+        _unsavedPromptTcs?.TrySetResult(UnsavedChoice.Cancel);
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        if (_allowClose || !_hasActiveProject || !_isDirty)
+        {
+            base.OnClosing(e);
+            return;
+        }
+
+        e.Cancel = true;
+        HandleWindowClosingAsync();
+    }
+
+    private async void HandleWindowClosingAsync()
+    {
+        if (await ConfirmSaveIfDirtyAsync("exiting ModelioClone"))
+        {
+            _allowClose = true;
+            Close();
+        }
     }
 
     private void OnTreeNodeExpandedChanged(Guid nodeKey, bool isExpanded)
@@ -182,16 +276,16 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnWorkspaceProjectDoubleTapped(object? sender, TappedEventArgs e)
+    private async void OnWorkspaceProjectDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (WorkspaceProjectsList.SelectedItem is WorkspaceProjectEntry entry)
-            OpenProjectFromPath(entry.FilePath);
+            await OpenProjectFromPathAsync(entry.FilePath);
     }
 
-    private void OnWorkspaceOpenSelectedClick(object? sender, RoutedEventArgs e)
+    private async void OnWorkspaceOpenSelectedClick(object? sender, RoutedEventArgs e)
     {
         if (WorkspaceProjectsList.SelectedItem is WorkspaceProjectEntry entry)
-            OpenProjectFromPath(entry.FilePath);
+            await OpenProjectFromPathAsync(entry.FilePath);
     }
 
     private void OnWorkspaceRemoveSelectedClick(object? sender, RoutedEventArgs e)
@@ -229,8 +323,18 @@ public partial class MainWindow : Window
         StatusText.Text = $"Workspace refreshed ({_workspace.Projects.Count} project(s))";
     }
 
-    private void OpenProjectFromPath(string path)
+    private async Task OpenProjectFromPathAsync(string path)
     {
+        if (!string.IsNullOrWhiteSpace(_currentProjectPath) &&
+            string.Equals(Path.GetFullPath(_currentProjectPath), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+        {
+            LeftPane.SelectedItem = ModelTab;
+            return;
+        }
+
+        if (!await ConfirmSaveIfDirtyAsync("opening another project"))
+            return;
+
         try
         {
             if (!File.Exists(path))
@@ -257,6 +361,7 @@ public partial class MainWindow : Window
     {
         CommitInlineRename(false);
         _hasActiveProject = false;
+        _isDirty = false;
         _currentProjectPath = null;
         _project = new ProjectModel();
         _commands.Clear();
@@ -279,7 +384,7 @@ public partial class MainWindow : Window
         DiagramsTab.IsVisible = false;
         LeftPane.SelectedItem = WorkspaceTab;
 
-        Title = "ModelioClone";
+        UpdateWindowTitle();
         UpdateProjectActionState();
         RefreshAllViews();
         BuildPalette();
@@ -296,8 +401,11 @@ public partial class MainWindow : Window
         ExportPngMenuItem.IsEnabled = _hasActiveProject;
     }
 
-    private void OnCloseProjectClick(object? sender, RoutedEventArgs e) =>
-        CloseActiveProject();
+    private async void OnCloseProjectClick(object? sender, RoutedEventArgs e)
+    {
+        if (await ConfirmSaveIfDirtyAsync("closing the project"))
+            CloseActiveProject();
+    }
 
     private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
     {
@@ -591,7 +699,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnStartupCreateClick(object? sender, RoutedEventArgs e)
+    private async void OnStartupCreateClick(object? sender, RoutedEventArgs e)
     {
         var rawName = StartupProjectNameBox.Text?.Trim();
         var projectName = string.IsNullOrWhiteSpace(rawName) ? SuggestNextProjectName() : rawName;
@@ -614,6 +722,9 @@ public partial class MainWindow : Window
                 StartupErrorText.IsVisible = true;
                 return;
             }
+
+            if (!await ConfirmSaveIfDirtyAsync("creating a new project"))
+                return;
 
             Directory.CreateDirectory(projectFolder);
 
@@ -651,10 +762,12 @@ public partial class MainWindow : Window
     private void LoadProject(ProjectModel project, string? projectPath = null)
     {
         CommitInlineRename(false);
+        _hasActiveProject = false;
+        _commands.Clear();
         _hasActiveProject = true;
+        _isDirty = false;
         _project = project;
         _currentProjectPath = projectPath;
-        _commands.Clear();
         _expandedNodeIds.Clear();
         _expandedNodeIds.Add(_project.RootPackage.Id);
         _openDiagrams = _project.Diagrams.ToList();
@@ -673,18 +786,11 @@ public partial class MainWindow : Window
         MinimapControl.Project = _project;
         MinimapControl.Diagram = _activeDiagram;
 
-        ModelTab.Header = _project.Name;
         ModelTab.IsVisible = true;
         DiagramsTab.IsVisible = true;
         LeftPane.SelectedItem = ModelTab;
 
-        var displayLocation = !string.IsNullOrWhiteSpace(_currentProjectPath)
-            ? Path.GetDirectoryName(_currentProjectPath)
-            : null;
-        Title = string.IsNullOrWhiteSpace(displayLocation)
-            ? $"{_project.Name} - ModelioClone"
-            : $"{_project.Name} - ModelioClone ({displayLocation})";
-
+        UpdateWindowTitle();
         UpdateProjectActionState();
         RefreshDiagramTypesBox();
         RefreshAllViews();
@@ -1215,6 +1321,16 @@ public partial class MainWindow : Window
     {
         base.OnKeyDown(e);
 
+        if (UnsavedChangesOverlay.IsVisible)
+        {
+            if (e.Key == Key.Escape)
+            {
+                _unsavedPromptTcs?.TrySetResult(UnsavedChoice.Cancel);
+                e.Handled = true;
+            }
+            return;
+        }
+
         if (StartupOverlay.IsVisible || RenameDiagramOverlay.IsVisible || InlineRenameLayer.IsVisible)
             return;
 
@@ -1224,7 +1340,7 @@ public partial class MainWindow : Window
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
 
-        if (ctrl && e.Key == Key.S) { OnSaveProjectClick(this, new RoutedEventArgs()); e.Handled = true; return; }
+        if (ctrl && e.Key == Key.S) { await SaveCurrentProjectAsync(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.Z) { _commands.Undo(); e.Handled = true; return; }
         if (ctrl && e.Key == Key.Y) { _commands.Redo(); e.Handled = true; return; }
 
@@ -1711,9 +1827,12 @@ public partial class MainWindow : Window
         RefreshAllViews();
     }
 
-    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e)
+    private async void OnSaveProjectClick(object? sender, RoutedEventArgs e) =>
+        await SaveCurrentProjectAsync();
+
+    private async Task<bool> SaveCurrentProjectAsync()
     {
-        if (!_hasActiveProject) return;
+        if (!_hasActiveProject) return false;
 
         if (!string.IsNullOrWhiteSpace(_currentProjectPath))
         {
@@ -1722,20 +1841,21 @@ public partial class MainWindow : Window
                 ProjectSerializer.Save(_project, _currentProjectPath);
                 _workspace.RegisterProject(_project.Name, _currentProjectPath);
                 RefreshWorkspaceList();
+                MarkDirty(false);
                 StatusText.Text = $"Saved to {Path.GetDirectoryName(_currentProjectPath)}";
-                return;
+                return true;
             }
             catch (Exception ex)
             {
                 StatusText.Text = $"Save failed: {ex.Message}";
-                return;
+                return false;
             }
         }
 
-        await SaveProjectAsFolderAsync();
+        return await SaveProjectAsFolderAsync();
     }
 
-    private async Task SaveProjectAsFolderAsync()
+    private async Task<bool> SaveProjectAsFolderAsync()
     {
         try
         {
@@ -1743,7 +1863,7 @@ public partial class MainWindow : Window
             {
                 Title = "Select Folder to Save Project"
             });
-            if (folders.Count == 0) return;
+            if (folders.Count == 0) return false;
 
             var chosen = folders[0].Path.LocalPath;
             var safeName = string.Concat(_project.Name.Split(Path.GetInvalidFileNameChars())).Trim();
@@ -1758,10 +1878,15 @@ public partial class MainWindow : Window
             ProjectSerializer.Save(_project, _currentProjectPath);
             _workspace.RegisterProject(_project.Name, _currentProjectPath);
             RefreshWorkspaceList();
-            Title = $"{_project.Name} - ModelioClone ({projectFolder})";
+            MarkDirty(false);
             StatusText.Text = $"Saved project to {projectFolder}";
+            return true;
         }
-        catch (Exception ex) { StatusText.Text = $"Save failed: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            StatusText.Text = $"Save failed: {ex.Message}";
+            return false;
+        }
     }
 
     private async void OnOpenProjectClick(object? sender, RoutedEventArgs e) =>
@@ -1782,7 +1907,7 @@ public partial class MainWindow : Window
             var directProjectFile = WorkspaceManager.FindProjectFileInFolder(selectedFolder);
             if (directProjectFile is not null)
             {
-                OpenProjectFromPath(directProjectFile);
+                await OpenProjectFromPathAsync(directProjectFile);
                 return _hasActiveProject;
             }
 

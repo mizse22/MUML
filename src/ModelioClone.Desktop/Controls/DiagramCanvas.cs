@@ -27,6 +27,8 @@ public sealed class DiagramCanvas : Control
         BottomRight
     }
 
+    private readonly record struct GuideLine(bool IsVertical, double Position, double From, double To);
+
     private static readonly Cursor DefaultCursor = new(StandardCursorType.Arrow);
     private static readonly Cursor PanCursor = new(StandardCursorType.SizeAll);
     private static readonly Cursor ResizeNsCursor = new(StandardCursorType.SizeNorthSouth);
@@ -36,6 +38,7 @@ public sealed class DiagramCanvas : Control
 
     private readonly HashSet<DiagramNode> _selectedNodes = [];
     private readonly Dictionary<DiagramNode, Point> _dragOrigPositions = [];
+    private readonly List<GuideLine> _activeGuides = [];
     private PaletteItem? _activeTool;
     private bool _isDraggingSelection;
     private DiagramNode? _resizingNode;
@@ -276,6 +279,18 @@ public sealed class DiagramCanvas : Control
             foreach (var edge in Diagram.Edges)
                 DrawEdge(context, edge, isExport: false);
 
+            if (_activeGuides.Count > 0)
+            {
+                var guidePen = new Pen(Brushes.DodgerBlue, 1.0 / Diagram.Zoom, DashStyle.Dash);
+                foreach (var g in _activeGuides)
+                {
+                    if (g.IsVertical)
+                        context.DrawLine(guidePen, new Point(g.Position, g.From), new Point(g.Position, g.To));
+                    else
+                        context.DrawLine(guidePen, new Point(g.From, g.Position), new Point(g.To, g.Position));
+                }
+            }
+
             if (_linkSourceNode is not null)
             {
                 var srcCenter = GetCenter(_linkSourceNode);
@@ -291,6 +306,94 @@ public sealed class DiagramCanvas : Control
                     marquee);
             }
         }
+    }
+
+    private void ApplySmartGuides(double dx, double dy)
+    {
+        _activeGuides.Clear();
+        if (Diagram is null || _dragOrigPositions.Count == 0) return;
+
+        var movingSet = _dragOrigPositions.Keys.ToHashSet();
+        var others = Diagram.Nodes.Where(n => !movingSet.Contains(n)).ToList();
+        if (others.Count == 0) return;
+
+        double minX = double.MaxValue, minY = double.MaxValue;
+        double maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var (node, orig) in _dragOrigPositions)
+        {
+            minX = Math.Min(minX, orig.X + dx);
+            minY = Math.Min(minY, orig.Y + dy);
+            maxX = Math.Max(maxX, orig.X + dx + node.Width);
+            maxY = Math.Max(maxY, orig.Y + dy + node.Height);
+        }
+
+        double midX = (minX + maxX) / 2.0;
+        double midY = (minY + maxY) / 2.0;
+        const double tol = 6.0;
+
+        double? snapDx = null, snapDy = null;
+        double bestXDist = tol + 1, bestYDist = tol + 1;
+        GuideLine? bestV = null, bestH = null;
+
+        double[] candXs = [minX, midX, maxX];
+        double[] candYs = [minY, midY, maxY];
+
+        foreach (var other in others)
+        {
+            double oLeft = other.X;
+            double oMidX = other.X + other.Width / 2.0;
+            double oRight = other.X + other.Width;
+            double[] targetXs = [oLeft, oMidX, oRight];
+
+            foreach (var cx in candXs)
+            {
+                foreach (var tx in targetXs)
+                {
+                    var d = Math.Abs(cx - tx);
+                    if (d <= tol && d < bestXDist)
+                    {
+                        bestXDist = d;
+                        snapDx = tx - cx;
+                        bestV = new GuideLine(true, tx,
+                            Math.Min(minY, other.Y) - 14,
+                            Math.Max(maxY, other.Y + other.Height) + 14);
+                    }
+                }
+            }
+
+            double oTop = other.Y;
+            double oMidY = other.Y + other.Height / 2.0;
+            double oBottom = other.Y + other.Height;
+            double[] targetYs = [oTop, oMidY, oBottom];
+
+            foreach (var cy in candYs)
+            {
+                foreach (var ty in targetYs)
+                {
+                    var d = Math.Abs(cy - ty);
+                    if (d <= tol && d < bestYDist)
+                    {
+                        bestYDist = d;
+                        snapDy = ty - cy;
+                        bestH = new GuideLine(false, ty,
+                            Math.Min(minX, other.X) - 14,
+                            Math.Max(maxX, other.X + other.Width) + 14);
+                    }
+                }
+            }
+        }
+
+        var finalDx = dx + (snapDx ?? 0);
+        var finalDy = dy + (snapDy ?? 0);
+
+        foreach (var (node, orig) in _dragOrigPositions)
+        {
+            node.X = snapDx.HasValue ? Math.Round(orig.X + finalDx, 1) : Snap(orig.X + finalDx);
+            node.Y = snapDy.HasValue ? Math.Round(orig.Y + finalDy, 1) : Snap(orig.Y + finalDy);
+        }
+
+        if (bestV.HasValue) _activeGuides.Add(bestV.Value);
+        if (bestH.HasValue) _activeGuides.Add(bestH.Value);
     }
 
     private void DrawGrid(DrawingContext context)
@@ -1435,31 +1538,43 @@ public sealed class DiagramCanvas : Control
             var movingLifeline = _selectedNodes.Any(n =>
                 Project?.FindElement(n.ElementId)?.ElementType is "uml:Lifeline" or "uml:Actor");
 
-            foreach (var (node, orig) in _dragOrigPositions)
+            var hasExecSpec = _dragOrigPositions.Keys.Any(n =>
+                Project?.FindElement(n.ElementId)?.ElementType == "uml:ExecutionSpec");
+
+            if (hasExecSpec && !movingLifeline)
             {
-                var elemType = Project?.FindElement(node.ElementId)?.ElementType;
-                if (elemType == "uml:ExecutionSpec" && !movingLifeline)
+                _activeGuides.Clear();
+                foreach (var (node, orig) in _dragOrigPositions)
                 {
-                    var proposedX = orig.X + dx;
-                    var proposedY = Snap(orig.Y + dy);
-                    var lifeline = FindNearestLifeline(proposedX + node.Width / 2, 120);
-                    if (lifeline is not null)
+                    var elemType = Project?.FindElement(node.ElementId)?.ElementType;
+                    if (elemType == "uml:ExecutionSpec")
                     {
-                        node.X = GetCenter(lifeline).X - node.Width / 2;
-                        node.Y = Math.Max(proposedY, GetLifelineMinExecY(lifeline));
+                        var proposedX = orig.X + dx;
+                        var proposedY = Snap(orig.Y + dy);
+                        var lifeline = FindNearestLifeline(proposedX + node.Width / 2, 120);
+                        if (lifeline is not null)
+                        {
+                            node.X = GetCenter(lifeline).X - node.Width / 2;
+                            node.Y = Math.Max(proposedY, GetLifelineMinExecY(lifeline));
+                        }
+                        else
+                        {
+                            node.X = Snap(proposedX);
+                            node.Y = proposedY;
+                        }
                     }
                     else
                     {
-                        node.X = Snap(proposedX);
-                        node.Y = proposedY;
+                        node.X = Snap(orig.X + dx);
+                        node.Y = Snap(orig.Y + dy);
                     }
                 }
-                else
-                {
-                    node.X = Snap(orig.X + dx);
-                    node.Y = Snap(orig.Y + dy);
-                }
             }
+            else
+            {
+                ApplySmartGuides(dx, dy);
+            }
+
             InvalidateVisual();
             ViewportChanged?.Invoke();
             return;
@@ -1569,6 +1684,7 @@ public sealed class DiagramCanvas : Control
 
         if (_isDraggingSelection && CommandManager is not null)
         {
+            _activeGuides.Clear();
             var moves = new List<IModelCommand>();
             foreach (var (node, orig) in _dragOrigPositions)
             {
@@ -1634,6 +1750,7 @@ public sealed class DiagramCanvas : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _activeGuides.Clear();
 
         if (_draggingBendpointEdge is not null && _origWaypoints is not null)
         {
