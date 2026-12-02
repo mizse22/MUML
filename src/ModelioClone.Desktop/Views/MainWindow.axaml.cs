@@ -122,6 +122,7 @@ public partial class MainWindow : Window
         CanvasControl.EdgeSelectionChanged += OnEdgeSelectionChanged;
         CanvasControl.NodeRenameRequested += OnNodeDoubleClicked;
         CanvasControl.EdgeEditRequested += OnEdgeDoubleClicked;
+        CanvasControl.InvalidRelationAttempted += OnInvalidRelationAttempted;
         CanvasControl.ActiveToolChanged += UpdatePaletteHighlight;
         CanvasControl.ModelMutated += RefreshAllViews;
         CanvasControl.ViewportChanged += () => MinimapControl.InvalidateVisual();
@@ -424,6 +425,47 @@ public partial class MainWindow : Window
 
     private async void OnEdgeDoubleClicked(DiagramEdge edge) =>
         await OpenRelationEditionAsync(edge);
+
+    private async void OnInvalidRelationAttempted(string reason)
+    {
+        var dialog = new Window
+        {
+            Title = "Invalid Relation",
+            Width = 420,
+            Height = 165,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = new DockPanel
+            {
+                Margin = new Thickness(18),
+                Children =
+                {
+                    new Button
+                    {
+                        [DockPanel.DockProperty] = Dock.Bottom,
+                        Content = "OK",
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                        Width = 84,
+                        Padding = new Thickness(10, 5)
+                    },
+                    new TextBlock
+                    {
+                        Text = reason,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontSize = 13,
+                        Foreground = SolidColorBrush.Parse("#FF1E293B"),
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                    }
+                }
+            }
+        };
+
+        if (dialog.Content is DockPanel dp && dp.Children[0] is Button okBtn)
+            okBtn.Click += (_, _) => dialog.Close();
+
+        await dialog.ShowDialog(this);
+    }
 
     private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)
     {

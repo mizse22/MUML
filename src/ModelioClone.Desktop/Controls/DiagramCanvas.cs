@@ -27,6 +27,13 @@ public sealed class DiagramCanvas : Control
         BottomRight
     }
 
+    private enum EdgeEndpointKind
+    {
+        None,
+        Source,
+        Target
+    }
+
     private readonly record struct GuideLine(bool IsVertical, double Position, double From, double To);
 
     private static readonly Cursor DefaultCursor = new(StandardCursorType.Arrow);
@@ -35,9 +42,11 @@ public sealed class DiagramCanvas : Control
     private static readonly Cursor ResizeWeCursor = new(StandardCursorType.SizeWestEast);
     private static readonly Cursor ResizeNwseCursor = new(StandardCursorType.TopLeftCorner);
     private static readonly Cursor ResizeNeswCursor = new(StandardCursorType.TopRightCorner);
+    private static readonly Cursor ReconnectCursor = new(StandardCursorType.Hand);
 
     private readonly HashSet<DiagramNode> _selectedNodes = [];
     private readonly Dictionary<DiagramNode, Point> _dragOrigPositions = [];
+    private readonly Dictionary<Guid, (double SrcRatio, double DstRatio)> _edgeAnchorRatios = [];
     private readonly List<GuideLine> _activeGuides = [];
     private PaletteItem? _activeTool;
     private bool _isDraggingSelection;
@@ -48,6 +57,10 @@ public sealed class DiagramCanvas : Control
     private DiagramEdge? _draggingBendpointEdge;
     private int _draggingBendpointIndex = -1;
     private List<DiagramPoint>? _origWaypoints;
+    private DiagramEdge? _reconnectingEdge;
+    private EdgeEndpointKind _reconnectingEndpoint = EdgeEndpointKind.None;
+    private DiagramNode? _reconnectHoverNode;
+    private double _origAnchorRatio;
     private Point _dragStartWorld;
     private Point _lastPanScreen;
     private bool _isPanning;
@@ -84,6 +97,7 @@ public sealed class DiagramCanvas : Control
     public event Action<DiagramEdge?>? EdgeSelectionChanged;
     public event Action<DiagramNode, ModelElement?, Rect?>? NodeRenameRequested;
     public event Action<DiagramEdge>? EdgeEditRequested;
+    public event Action<string>? InvalidRelationAttempted;
     public event Action<PaletteItem?>? ActiveToolChanged;
     public event Action? ModelMutated;
     public event Action? ViewportChanged;
@@ -279,6 +293,25 @@ public sealed class DiagramCanvas : Control
             foreach (var edge in Diagram.Edges)
                 DrawEdge(context, edge, isExport: false);
 
+            if (_reconnectingEdge is not null && _reconnectingEndpoint != EdgeEndpointKind.None)
+            {
+                var fixedEnd = GetFixedEndpointWorld(_reconnectingEdge, _reconnectingEndpoint);
+                var dragTarget = _reconnectHoverNode is not null
+                    ? GetNodeAnchorPoint(_reconnectHoverNode, fixedEnd, 0.5)
+                    : _hoverWorld;
+                var validTarget = _reconnectHoverNode is not null &&
+                    IsReconnectTargetValid(_reconnectingEdge, _reconnectingEndpoint, _reconnectHoverNode);
+                var previewPen = new Pen(validTarget ? Brushes.DodgerBlue : Brushes.Crimson, 1.8 / Diagram.Zoom, DashStyle.Dash);
+                context.DrawLine(previewPen, fixedEnd, dragTarget);
+
+                if (_reconnectHoverNode is not null)
+                {
+                    var hlRect = new Rect(_reconnectHoverNode.X, _reconnectHoverNode.Y, _reconnectHoverNode.Width, _reconnectHoverNode.Height)
+                        .Inflate(3 / Diagram.Zoom);
+                    context.DrawRectangle(null, previewPen, hlRect);
+                }
+            }
+
             if (_activeGuides.Count > 0)
             {
                 var guidePen = new Pen(Brushes.DodgerBlue, 1.0 / Diagram.Zoom, DashStyle.Dash);
@@ -306,6 +339,452 @@ public sealed class DiagramCanvas : Control
                     marquee);
             }
         }
+    }
+
+    private (double SrcRatio, double DstRatio) GetEdgeAnchorRatios(Guid edgeId) =>
+        _edgeAnchorRatios.TryGetValue(edgeId, out var r) ? r : (0.5, 0.5);
+
+    private void SetEdgeAnchorRatio(Guid edgeId, EdgeEndpointKind endpoint, double ratio)
+    {
+        var clamped = Math.Clamp(ratio, 0.08, 0.92);
+        var cur = GetEdgeAnchorRatios(edgeId);
+        _edgeAnchorRatios[edgeId] = endpoint == EdgeEndpointKind.Source
+            ? (clamped, cur.DstRatio)
+            : (cur.SrcRatio, clamped);
+    }
+
+    private Point GetNodeAnchorPoint(DiagramNode node, Point toward, double ratio)
+    {
+        var r = Math.Clamp(ratio, 0.08, 0.92);
+        if (Math.Abs(r - 0.5) < 0.001)
+            return IntersectNode(node, toward);
+
+        var c = GetCenter(node);
+        var dx = toward.X - c.X;
+        var dy = toward.Y - c.Y;
+        if (Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01) return c;
+
+        var offsetFactor = (r - 0.5) * 2.0;
+        var elemType = Project?.FindElement(node.ElementId)?.ElementType;
+
+        if (elemType == "uml:UseCase")
+        {
+            var rx = Math.Max(1, node.Width / 2);
+            var ry = Math.Max(1, node.Height / 2);
+            var angle = Math.Atan2(dy, dx) + offsetFactor * 0.55;
+            return new Point(c.X + rx * Math.Cos(angle), c.Y + ry * Math.Sin(angle));
+        }
+
+        if (Math.Abs(dx) >= Math.Abs(dy))
+        {
+            var xEdge = dx >= 0 ? node.X + node.Width : node.X;
+            return new Point(xEdge, node.Y + node.Height * r);
+        }
+        else
+        {
+            var yEdge = dy >= 0 ? node.Y + node.Height : node.Y;
+            return new Point(node.X + node.Width * r, yEdge);
+        }
+    }
+
+    private double ComputeRatioForPointOnNode(DiagramNode node, Point worldPos)
+    {
+        var c = GetCenter(node);
+        var dx = worldPos.X - c.X;
+        var dy = worldPos.Y - c.Y;
+        var w = Math.Max(1, node.Width);
+        var h = Math.Max(1, node.Height);
+
+        if (Math.Abs(dx) / w >= Math.Abs(dy) / h)
+            return Math.Clamp((worldPos.Y - node.Y) / h, 0.08, 0.92);
+
+        return Math.Clamp((worldPos.X - node.X) / w, 0.08, 0.92);
+    }
+
+    private bool IsSingleHandleMessageEdge(DiagramEdge edge)
+    {
+        var rel = Project?.FindRelation(edge.RelationId);
+        return rel is not null && IsSequenceMessage(rel.RelationType) && edge.SourceNodeId != edge.TargetNodeId;
+    }
+
+    private List<Point> GetShapeHandlePoints(DiagramEdge edge)
+    {
+        if (IsSingleHandleMessageEdge(edge))
+        {
+            var ptsMsg = GetEdgePoints(edge);
+            if (ptsMsg.Count < 2) return [];
+            return [new Point((ptsMsg[0].X + ptsMsg[^1].X) / 2.0, (ptsMsg[0].Y + ptsMsg[^1].Y) / 2.0)];
+        }
+
+        if (edge.Waypoints.Count >= 2)
+        {
+            return
+            [
+                new Point(edge.Waypoints[0].X, edge.Waypoints[0].Y),
+                new Point(edge.Waypoints[^1].X, edge.Waypoints[^1].Y)
+            ];
+        }
+
+        var pts = GetEdgePoints(edge);
+        if (pts.Count < 2) return [];
+
+        if (edge.Waypoints.Count == 1)
+        {
+            var wp = new Point(edge.Waypoints[0].X, edge.Waypoints[0].Y);
+            return
+            [
+                new Point((pts[0].X + wp.X) / 2.0, (pts[0].Y + wp.Y) / 2.0),
+                wp
+            ];
+        }
+
+        var totalLen = ComputeTotalLength(pts);
+        if (totalLen < 1)
+            return [pts[0], pts[^1]];
+
+        return [PointAtLength(pts, totalLen * 0.25), PointAtLength(pts, totalLen * 0.75)];
+    }
+
+    private static Point PointAtLength(List<Point> pts, double targetDist)
+    {
+        double acc = 0;
+        for (int i = 0; i < pts.Count - 1; i++)
+        {
+            var dx = pts[i + 1].X - pts[i].X;
+            var dy = pts[i + 1].Y - pts[i].Y;
+            var segLen = Math.Sqrt(dx * dx + dy * dy);
+            if (segLen > 0.001 && acc + segLen >= targetDist)
+            {
+                var t = (targetDist - acc) / segLen;
+                return new Point(pts[i].X + dx * t, pts[i].Y + dy * t);
+            }
+            acc += segLen;
+        }
+        return pts[^1];
+    }
+
+    private static double ComputeTotalLength(List<Point> pts)
+    {
+        double len = 0;
+        for (int i = 0; i < pts.Count - 1; i++)
+            len += Math.Sqrt(Math.Pow(pts[i + 1].X - pts[i].X, 2) + Math.Pow(pts[i + 1].Y - pts[i].Y, 2));
+        return len;
+    }
+
+    private int HitTestShapeHandle(DiagramEdge edge, Point world)
+    {
+        var handles = GetShapeHandlePoints(edge);
+        var tol = 8.0 / Diagram!.Zoom;
+
+        for (int i = 0; i < handles.Count; i++)
+        {
+            var dx = world.X - handles[i].X;
+            var dy = world.Y - handles[i].Y;
+            if (Math.Sqrt(dx * dx + dy * dy) <= tol)
+                return i;
+        }
+        return -1;
+    }
+
+    private void BeginDraggingShapeHandle(DiagramEdge edge, int handleSlot, Point worldPos)
+    {
+        var pts = GetEdgePoints(edge);
+        if (pts.Count < 2) return;
+
+        _origWaypoints = edge.Waypoints.Select(p => p.Clone()).ToList();
+
+        if (IsSingleHandleMessageEdge(edge))
+        {
+            var midX = (pts[0].X + pts[^1].X) / 2.0;
+            edge.Waypoints = [new DiagramPoint(Snap(midX), Snap(worldPos.Y))];
+            _draggingBendpointEdge = edge;
+            _draggingBendpointIndex = 0;
+            return;
+        }
+
+        if (edge.Waypoints.Count >= 2)
+        {
+            var list = edge.Waypoints.Select(p => p.Clone()).ToList();
+            _draggingBendpointIndex = handleSlot == 0 ? 0 : list.Count - 1;
+            list[_draggingBendpointIndex] = new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y));
+            edge.Waypoints = list;
+            _draggingBendpointEdge = edge;
+            return;
+        }
+
+        var totalLen = ComputeTotalLength(pts);
+        var pQuarter1 = totalLen >= 1
+            ? PointAtLength(pts, totalLen * 0.25)
+            : new Point(pts[0].X + (pts[^1].X - pts[0].X) * 0.25, pts[0].Y + (pts[^1].Y - pts[0].Y) * 0.25);
+        var pQuarter3 = totalLen >= 1
+            ? PointAtLength(pts, totalLen * 0.75)
+            : new Point(pts[0].X + (pts[^1].X - pts[0].X) * 0.75, pts[0].Y + (pts[^1].Y - pts[0].Y) * 0.75);
+
+        var wp1 = new DiagramPoint(Snap(pQuarter1.X), Snap(pQuarter1.Y));
+        var wp3 = new DiagramPoint(Snap(pQuarter3.X), Snap(pQuarter3.Y));
+
+        if (handleSlot == 0)
+            wp1 = new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y));
+        else
+            wp3 = new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y));
+
+        edge.Waypoints = [wp1, wp3];
+        _draggingBendpointEdge = edge;
+        _draggingBendpointIndex = handleSlot == 0 ? 0 : 1;
+    }
+
+    private void ReportInvalidRelation(string reason)
+    {
+        StatusChanged?.Invoke(reason);
+        InvalidRelationAttempted?.Invoke(reason);
+    }
+
+    private string NormalizeRelationType(string rawType) =>
+        rawType == "uml:DirectedAssociation" ? "uml:Association" : rawType;
+
+    private bool ValidateRelationEndpoints(string rawRelType, ModelElement? srcElem, ModelElement? dstElem, out string reason)
+    {
+        reason = string.Empty;
+        if (srcElem is null || dstElem is null)
+        {
+            reason = "Invalid source or target element.";
+            return false;
+        }
+
+        var relType = NormalizeRelationType(rawRelType);
+        var srcType = srcElem.ElementType;
+        var dstType = dstElem.ElementType;
+        var sameElement = srcElem.Id == dstElem.Id;
+
+        if (srcType is "uml:Note" or "uml:Constraint" || dstType is "uml:Note" or "uml:Constraint")
+        {
+            reason = "Notes and constraints cannot be connected with UML relations.";
+            return false;
+        }
+
+        if (relType == "uml:SelfMessage")
+        {
+            if (Diagram?.DiagramType != "uml:SequenceDiagram" || srcType is not ("uml:Lifeline" or "uml:Actor") || !sameElement)
+            {
+                reason = "Self Message must connect a Lifeline or Actor to itself in a Sequence diagram.";
+                return false;
+            }
+            return true;
+        }
+
+        if (IsSequenceMessage(relType))
+        {
+            if (Diagram?.DiagramType != "uml:SequenceDiagram")
+            {
+                reason = "Messages can only be used in a Sequence diagram.";
+                return false;
+            }
+            if (srcType is not ("uml:Lifeline" or "uml:Actor") || dstType is not ("uml:Lifeline" or "uml:Actor"))
+            {
+                reason = "Messages can only connect Lifelines and Actors.";
+                return false;
+            }
+            if (sameElement)
+            {
+                reason = "Use Self Message for connecting a Lifeline to itself.";
+                return false;
+            }
+            return true;
+        }
+
+        if (relType is "uml:ControlFlow" or "uml:ObjectFlow")
+        {
+            bool isActivityNode(string t) => t is "uml:Action" or "uml:Decision" or "uml:ForkJoin"
+                or "uml:SendSignal" or "uml:AcceptEvent" or "uml:TimeEvent"
+                or "uml:ObjectNode" or "uml:DataStore" or "uml:ActivityInitial"
+                or "uml:ActivityFinal" or "uml:FlowFinal";
+
+            if (!isActivityNode(srcType) || !isActivityNode(dstType))
+            {
+                reason = "Flows can only connect Activity nodes.";
+                return false;
+            }
+            if (sameElement)
+            {
+                reason = "Flows cannot connect a node to itself.";
+                return false;
+            }
+            if (srcType is "uml:ActivityFinal" or "uml:FlowFinal")
+            {
+                reason = "Final nodes cannot be flow sources.";
+                return false;
+            }
+            if (dstType == "uml:ActivityInitial")
+            {
+                reason = "Initial node cannot be a flow target.";
+                return false;
+            }
+            return true;
+        }
+
+        if (relType == "uml:Transition")
+        {
+            bool isStateNode(string t) => t is "uml:State" or "uml:CompositeState"
+                or "uml:InitialState" or "uml:FinalState" or "uml:Terminate"
+                or "uml:ShallowHistory" or "uml:DeepHistory" or "uml:EntryPoint" or "uml:ExitPoint"
+                or "uml:Decision" or "uml:ForkJoin";
+
+            if (!isStateNode(srcType) || !isStateNode(dstType))
+            {
+                reason = "Transitions can only connect State Machine nodes.";
+                return false;
+            }
+            if (srcType is "uml:FinalState" or "uml:Terminate")
+            {
+                reason = "Final or Terminate states cannot be transition sources.";
+                return false;
+            }
+            if (dstType is "uml:InitialState" or "uml:EntryPoint")
+            {
+                reason = "Initial or Entry points cannot be transition targets.";
+                return false;
+            }
+            return true;
+        }
+
+        if (sameElement)
+        {
+            reason = "Cannot connect an element to itself with this relation type.";
+            return false;
+        }
+
+        if (relType is "uml:Include" or "uml:Extend")
+        {
+            if (srcType != "uml:UseCase" || dstType != "uml:UseCase")
+            {
+                reason = "Include and Extend can only connect Use Cases.";
+                return false;
+            }
+            return true;
+        }
+
+        if (relType == "uml:Generalization")
+        {
+            if (srcType == "uml:Class" && dstType == "uml:Class") return true;
+            if (srcType == "uml:Interface" && dstType == "uml:Interface") return true;
+            if (srcType == "uml:Actor" && dstType == "uml:Actor") return true;
+            if (srcType == "uml:UseCase" && dstType == "uml:UseCase") return true;
+            if (srcType == "uml:Package" && dstType == "uml:Package") return true;
+            if (srcType == "uml:DataType" && dstType == "uml:DataType") return true;
+
+            reason = srcType == "uml:Class" && dstType == "uml:Interface"
+                ? "Class cannot inherit from Interface with Generalization (use Realization)."
+                : $"Generalization is not allowed from {srcType.Replace("uml:", string.Empty)} to {dstType.Replace("uml:", string.Empty)}.";
+            return false;
+        }
+
+        if (relType == "uml:Realization")
+        {
+            if (srcType == "uml:Class" && dstType == "uml:Interface") return true;
+            if (srcType == "uml:Interface" && dstType == "uml:Interface") return true;
+            reason = "Realization requires a Class or Interface source and an Interface target.";
+            return false;
+        }
+
+        if (relType is "uml:Association" or "uml:Aggregation" or "uml:Composition" or "uml:Dependency")
+        {
+            bool isStructuralNode(string t) => t is "uml:Class" or "uml:Interface" or "uml:Enum"
+                or "uml:DataType" or "uml:Package" or "uml:Actor" or "uml:UseCase"
+                or "uml:ObjectNode" or "uml:DataStore" or "uml:Lifeline";
+
+            if (!isStructuralNode(srcType) || !isStructuralNode(dstType))
+            {
+                reason = $"Relation is not valid between {srcType.Replace("uml:", string.Empty)} and {dstType.Replace("uml:", string.Empty)}.";
+                return false;
+            }
+
+            if (Diagram?.DiagramType == "uml:UseCaseDiagram" && relType is "uml:Aggregation" or "uml:Composition")
+            {
+                reason = "Aggregation and Composition are not used in Use Case diagrams.";
+                return false;
+            }
+
+            if (relType is "uml:Aggregation" or "uml:Composition")
+            {
+                bool isContainerClassifier(string t) => t is "uml:Class" or "uml:Interface" or "uml:Package" or "uml:DataStore";
+                if (!isContainerClassifier(srcType) || !isContainerClassifier(dstType))
+                {
+                    reason = "Aggregation and Composition are only allowed between structural classifiers/packages.";
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return true;
+    }
+
+    private bool IsReconnectTargetValid(DiagramEdge edge, EdgeEndpointKind endpoint, DiagramNode candidateNode)
+    {
+        if (Project is null || Diagram is null) return false;
+        var rel = Project.FindRelation(edge.RelationId);
+        if (rel is null) return false;
+
+        var candidateElem = Project.FindElement(candidateNode.ElementId);
+        if (candidateElem is null) return false;
+
+        var otherNodeId = endpoint == EdgeEndpointKind.Source ? edge.TargetNodeId : edge.SourceNodeId;
+        var otherNode = Diagram.Nodes.FirstOrDefault(n => n.Id == otherNodeId);
+        var otherElem = otherNode is not null ? Project.FindElement(otherNode.ElementId) : null;
+
+        var srcElem = endpoint == EdgeEndpointKind.Source ? candidateElem : otherElem;
+        var dstElem = endpoint == EdgeEndpointKind.Source ? otherElem : candidateElem;
+        return ValidateRelationEndpoints(rel.RelationType, srcElem, dstElem, out _);
+    }
+
+    private Point GetFixedEndpointWorld(DiagramEdge edge, EdgeEndpointKind movingEndpoint)
+    {
+        var pts = GetEdgePoints(edge);
+        if (pts.Count >= 2)
+            return movingEndpoint == EdgeEndpointKind.Source ? pts[^1] : pts[0];
+
+        var fixedNodeId = movingEndpoint == EdgeEndpointKind.Source ? edge.TargetNodeId : edge.SourceNodeId;
+        var fixedNode = Diagram?.Nodes.FirstOrDefault(n => n.Id == fixedNodeId);
+        return fixedNode is not null ? GetCenter(fixedNode) : _hoverWorld;
+    }
+
+    private EdgeEndpointKind HitTestEdgeEndpoint(DiagramEdge edge, Point world)
+    {
+        var pts = GetEdgePoints(edge);
+        if (pts.Count < 2) return EdgeEndpointKind.None;
+
+        var tol = 8.5 / Diagram!.Zoom;
+        var srcPt = pts[0];
+        var dstPt = pts[^1];
+
+        var dSrc = Math.Sqrt((world.X - srcPt.X) * (world.X - srcPt.X) + (world.Y - srcPt.Y) * (world.Y - srcPt.Y));
+        var dDst = Math.Sqrt((world.X - dstPt.X) * (world.X - dstPt.X) + (world.Y - dstPt.Y) * (world.Y - dstPt.Y));
+
+        if (dSrc <= tol && dSrc <= dDst) return EdgeEndpointKind.Source;
+        if (dDst <= tol) return EdgeEndpointKind.Target;
+        return EdgeEndpointKind.None;
+    }
+
+    private (int Index, int Count) GetParallelEdgeInfo(DiagramEdge edge)
+    {
+        if (Diagram is null) return (0, 1);
+
+        var siblings = Diagram.Edges
+            .Where(e =>
+                (e.SourceNodeId == edge.SourceNodeId && e.TargetNodeId == edge.TargetNodeId) ||
+                (e.SourceNodeId == edge.TargetNodeId && e.TargetNodeId == edge.SourceNodeId))
+            .ToList();
+
+        if (siblings.Count <= 1) return (0, 1);
+        var idx = siblings.IndexOf(edge);
+        return (Math.Max(0, idx), siblings.Count);
+    }
+
+    private static double GetCenteredLaneOffset(int index, int count, double spacing = 22.0)
+    {
+        if (count <= 1) return 0;
+        return (index - (count - 1) / 2.0) * spacing;
     }
 
     private void ApplySmartGuides(double dx, double dy)
@@ -930,18 +1409,21 @@ public sealed class DiagramCanvas : Control
 
         var rel = Project?.FindRelation(edge.RelationId);
         var relType = rel?.RelationType ?? "uml:Association";
+        var (parallelIdx, parallelCount) = GetParallelEdgeInfo(edge);
+        var laneOffset = GetCenteredLaneOffset(parallelIdx, parallelCount, 22.0);
+        var (srcRatio, dstRatio) = GetEdgeAnchorRatios(edge.Id);
 
         if (src.Id == dst.Id)
         {
             if (IsSequenceMessage(relType))
             {
-                var y = edge.Waypoints.Count > 0 ? edge.Waypoints[0].Y : src.Y + 110;
+                var y = edge.Waypoints.Count > 0 ? edge.Waypoints[0].Y : src.Y + 110 + laneOffset;
                 var x = GetCenter(src).X;
                 return [new(x, y), new(x + 42, y), new(x + 42, y + 26), new(x, y + 26)];
             }
 
             var rx = src.X + src.Width;
-            var ty = src.Y + 14;
+            var ty = src.Y + 14 + laneOffset;
             return [new(rx, ty), new(rx + 32, ty), new(rx + 32, ty + 30), new(rx, ty + 30)];
         }
 
@@ -951,7 +1433,7 @@ public sealed class DiagramCanvas : Control
             var maxY = Math.Min(src.Y + src.Height, dst.Y + dst.Height) - 10;
             var y = edge.Waypoints.Count > 0
                 ? edge.Waypoints[0].Y
-                : Math.Clamp((GetCenter(src).Y + GetCenter(dst).Y) / 2, minY, Math.Max(minY, maxY));
+                : Math.Clamp((GetCenter(src).Y + GetCenter(dst).Y) / 2 + laneOffset, minY, Math.Max(minY, maxY));
             return [new Point(GetCenter(src).X, y), new Point(GetCenter(dst).X, y)];
         }
 
@@ -960,18 +1442,50 @@ public sealed class DiagramCanvas : Control
             var pts = new List<Point>(edge.Waypoints.Count + 2);
             var firstWp = new Point(edge.Waypoints[0].X, edge.Waypoints[0].Y);
             var lastWp = new Point(edge.Waypoints[^1].X, edge.Waypoints[^1].Y);
-            pts.Add(IntersectNode(src, firstWp));
+            pts.Add(GetNodeAnchorPoint(src, firstWp, srcRatio));
             foreach (var wp in edge.Waypoints)
                 pts.Add(new Point(wp.X, wp.Y));
-            pts.Add(IntersectNode(dst, lastWp));
+            pts.Add(GetNodeAnchorPoint(dst, lastWp, dstRatio));
             return pts;
         }
 
         var c1 = GetCenter(src);
         var c2 = GetCenter(dst);
 
+        if (Math.Abs(laneOffset) > 0.01)
+        {
+            var vx = c2.X - c1.X;
+            var vy = c2.Y - c1.Y;
+            var vLen = Math.Sqrt(vx * vx + vy * vy);
+            if (vLen > 0.01)
+            {
+                var px = -vy / vLen * laneOffset;
+                var py = vx / vLen * laneOffset;
+                var s1 = new Point(c1.X + px, c1.Y + py);
+                var s2 = new Point(c2.X + px, c2.Y + py);
+
+                if (!edge.IsOrthogonal)
+                    return [GetNodeAnchorPoint(src, s2, srcRatio), GetNodeAnchorPoint(dst, s1, dstRatio)];
+
+                var a = GetNodeAnchorPoint(src, s2, srcRatio);
+                var b = GetNodeAnchorPoint(dst, s1, dstRatio);
+                if (Math.Abs(b.X - a.X) >= Math.Abs(b.Y - a.Y))
+                {
+                    var midX = (a.X + b.X) / 2.0;
+                    if (Math.Abs(a.Y - b.Y) < 4) return [a, b];
+                    return [a, new Point(midX, a.Y), new Point(midX, b.Y), b];
+                }
+                else
+                {
+                    var midY = (a.Y + b.Y) / 2.0;
+                    if (Math.Abs(a.X - b.X) < 4) return [a, b];
+                    return [a, new Point(a.X, midY), new Point(b.X, midY), b];
+                }
+            }
+        }
+
         if (!edge.IsOrthogonal)
-            return [IntersectNode(src, c2), IntersectNode(dst, c1)];
+            return [GetNodeAnchorPoint(src, c2, srcRatio), GetNodeAnchorPoint(dst, c1, dstRatio)];
 
         var dx = c2.X - c1.X;
         var dy = c2.Y - c1.Y;
@@ -980,19 +1494,23 @@ public sealed class DiagramCanvas : Control
         {
             var x1 = dx >= 0 ? src.X + src.Width : src.X;
             var x2 = dx >= 0 ? dst.X : dst.X + dst.Width;
+            var y1 = src.Y + src.Height * srcRatio;
+            var y2 = dst.Y + dst.Height * dstRatio;
             var midX = (x1 + x2) / 2;
-            if (Math.Abs(c1.Y - c2.Y) < 4)
-                return [new Point(x1, c1.Y), new Point(x2, c1.Y)];
-            return [new Point(x1, c1.Y), new Point(midX, c1.Y), new Point(midX, c2.Y), new Point(x2, c2.Y)];
+            if (Math.Abs(y1 - y2) < 4)
+                return [new Point(x1, y1), new Point(x2, y2)];
+            return [new Point(x1, y1), new Point(midX, y1), new Point(midX, y2), new Point(x2, y2)];
         }
         else
         {
             var y1 = dy >= 0 ? src.Y + src.Height : src.Y;
             var y2 = dy >= 0 ? dst.Y : dst.Y + dst.Height;
+            var x1 = src.X + src.Width * srcRatio;
+            var x2 = dst.X + dst.Width * dstRatio;
             var midY = (y1 + y2) / 2;
-            if (Math.Abs(c1.X - c2.X) < 4)
-                return [new Point(c1.X, y1), new Point(c1.X, y2)];
-            return [new Point(c1.X, y1), new Point(c1.X, midY), new Point(c2.X, midY), new Point(c2.X, y2)];
+            if (Math.Abs(x1 - x2) < 4)
+                return [new Point(x1, y1), new Point(x2, y2)];
+            return [new Point(x1, y1), new Point(x1, midY), new Point(x2, midY), new Point(x2, y2)];
         }
     }
 
@@ -1004,6 +1522,8 @@ public sealed class DiagramCanvas : Control
         var rel = Project!.FindRelation(edge.RelationId);
         var relType = rel?.RelationType ?? "uml:Association";
         var isSelected = !isExport && SelectedEdge == edge;
+        var (parallelIdx, parallelCount) = GetParallelEdgeInfo(edge);
+        var laneOffset = GetCenteredLaneOffset(parallelIdx, parallelCount, 22.0);
 
         bool dashed = edge.Style.IsDashed || relType is
             "uml:Realization" or "uml:Dependency" or "uml:Include" or "uml:Extend"
@@ -1064,7 +1584,7 @@ public sealed class DiagramCanvas : Control
         if (!string.IsNullOrWhiteSpace(centerLabel))
         {
             var midIdx = (pts.Count - 1) / 2;
-            var mid = new Point((pts[midIdx].X + pts[midIdx + 1].X) / 2, (pts[midIdx].Y + pts[midIdx + 1].Y) / 2 - 15);
+            var mid = new Point((pts[midIdx].X + pts[midIdx + 1].X) / 2, (pts[midIdx].Y + pts[midIdx + 1].Y) / 2 - 15 + laneOffset * 0.4);
             var ft = MakeText(centerLabel, Brushes.Black, 11, false, false);
             context.DrawText(ft, new Point(mid.X - ft.Width / 2, mid.Y));
         }
@@ -1077,9 +1597,14 @@ public sealed class DiagramCanvas : Control
 
         if (isSelected)
         {
-            var r = 4.5 / Diagram!.Zoom;
-            foreach (var wp in edge.Waypoints)
-                context.DrawEllipse(Brushes.DodgerBlue, new Pen(Brushes.White, 1 / Diagram.Zoom), new Point(wp.X, wp.Y), r, r);
+            var handleRadius = 5.0 / Diagram!.Zoom;
+            var handlePen = new Pen(Brushes.White, 1.2 / Diagram.Zoom);
+
+            foreach (var sh in GetShapeHandlePoints(edge))
+                context.DrawEllipse(Brushes.DodgerBlue, handlePen, sh, handleRadius, handleRadius);
+
+            context.DrawEllipse(Brushes.DodgerBlue, handlePen, pts[0], handleRadius, handleRadius);
+            context.DrawEllipse(Brushes.DodgerBlue, handlePen, pts[^1], handleRadius, handleRadius);
         }
     }
 
@@ -1178,6 +1703,31 @@ public sealed class DiagramCanvas : Control
 
         if (SelectedEdge is not null && ActiveTool is null)
         {
+            var ep = HitTestEdgeEndpoint(SelectedEdge, worldPos);
+            if (ep != EdgeEndpointKind.None)
+            {
+                _reconnectingEdge = SelectedEdge;
+                _reconnectingEndpoint = ep;
+                _reconnectHoverNode = HitTestNode(worldPos);
+                var ratios = GetEdgeAnchorRatios(SelectedEdge.Id);
+                _origAnchorRatio = ep == EdgeEndpointKind.Source ? ratios.SrcRatio : ratios.DstRatio;
+                _hoverWorld = worldPos;
+                Cursor = ReconnectCursor;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                return;
+            }
+
+            var shapeSlot = HitTestShapeHandle(SelectedEdge, worldPos);
+            if (shapeSlot >= 0)
+            {
+                BeginDraggingShapeHandle(SelectedEdge, shapeSlot, worldPos);
+                Cursor = ReconnectCursor;
+                e.Pointer.Capture(this);
+                InvalidateVisual();
+                return;
+            }
+
             var wpIdx = HitTestBendpoint(SelectedEdge, worldPos);
             if (wpIdx >= 0)
             {
@@ -1297,6 +1847,15 @@ public sealed class DiagramCanvas : Control
         {
             if (ActiveTool.TargetType == "uml:SelfMessage")
             {
+                var elem = Project.FindElement(hitNode.ElementId);
+                if (!ValidateRelationEndpoints(ActiveTool.TargetType, elem, elem, out var selfReason))
+                {
+                    ActiveTool = null;
+                    ReportInvalidRelation(selfReason);
+                    InvalidateVisual();
+                    return;
+                }
+
                 CreateLink(hitNode, hitNode, ActiveTool, worldPos);
                 ActiveTool = null;
                 return;
@@ -1312,7 +1871,18 @@ public sealed class DiagramCanvas : Control
             }
 
             if (_linkSourceNode != hitNode || ActiveTool.TargetType == "uml:Transition")
-                CreateLink(_linkSourceNode, hitNode, ActiveTool, worldPos);
+            {
+                var srcElem = Project.FindElement(_linkSourceNode.ElementId);
+                var dstElem = Project.FindElement(hitNode.ElementId);
+                if (!ValidateRelationEndpoints(ActiveTool.TargetType, srcElem, dstElem, out var reason))
+                {
+                    ReportInvalidRelation(reason);
+                }
+                else
+                {
+                    CreateLink(_linkSourceNode, hitNode, ActiveTool, worldPos);
+                }
+            }
 
             _linkSourceNode = null;
             ActiveTool = null;
@@ -1346,7 +1916,7 @@ public sealed class DiagramCanvas : Control
                 }
                 else
                 {
-                    StatusChanged?.Invoke("Link selected (double-click to edit, Ctrl+double-click for bendpoint)");
+                    StatusChanged?.Invoke("Link selected (drag blue dots to shape or reconnect, double-click to edit)");
                 }
 
                 InvalidateVisual();
@@ -1465,7 +2035,7 @@ public sealed class DiagramCanvas : Control
 
     private void CreateLink(DiagramNode src, DiagramNode dst, PaletteItem tool, Point worldPos)
     {
-        var relType = tool.TargetType == "uml:DirectedAssociation" ? "uml:Association" : tool.TargetType;
+        var relType = NormalizeRelationType(tool.TargetType);
         var nav = tool.TargetType == "uml:Association" ? NavigabilityKind.None : NavigabilityKind.SourceToTarget;
         var rel = new ModelRelation
         {
@@ -1485,6 +2055,8 @@ public sealed class DiagramCanvas : Control
             IsOrthogonal = !isSeq && !isUseCase
         };
 
+        _edgeAnchorRatios[edge.Id] = (0.5, 0.5);
+
         if (isSeq)
         {
             var midX = (GetCenter(src).X + GetCenter(dst).X) / 2;
@@ -1495,6 +2067,79 @@ public sealed class DiagramCanvas : Control
         SelectEdge(edge);
         StatusChanged?.Invoke($"Linked with {tool.Label} (double-click arrow to edit)");
         ModelMutated?.Invoke();
+    }
+
+    private void CommitReconnectEdge(DiagramEdge edge, EdgeEndpointKind endpoint, DiagramNode targetNode)
+    {
+        if (Project is null || Diagram is null || CommandManager is null) return;
+        var rel = Project.FindRelation(edge.RelationId);
+        if (rel is null) return;
+
+        var targetElem = Project.FindElement(targetNode.ElementId);
+        if (targetElem is null) return;
+
+        var oldSrcNodeId = edge.SourceNodeId;
+        var oldDstNodeId = edge.TargetNodeId;
+        var oldSrcElemId = rel.SourceId;
+        var oldDstElemId = rel.TargetId;
+
+        var newSrcNodeId = endpoint == EdgeEndpointKind.Source ? targetNode.Id : oldSrcNodeId;
+        var newDstNodeId = endpoint == EdgeEndpointKind.Target ? targetNode.Id : oldDstNodeId;
+        var newSrcElemId = endpoint == EdgeEndpointKind.Source ? targetElem.Id : oldSrcElemId;
+        var newDstElemId = endpoint == EdgeEndpointKind.Target ? targetElem.Id : oldDstElemId;
+
+        var newSrcElem = Project.FindElement(newSrcElemId);
+        var newDstElem = Project.FindElement(newDstElemId);
+        if (!ValidateRelationEndpoints(rel.RelationType, newSrcElem, newDstElem, out var reason))
+        {
+            SetEdgeAnchorRatio(edge.Id, endpoint, _origAnchorRatio);
+            ReportInvalidRelation(reason);
+            return;
+        }
+
+        var finalRatio = endpoint == EdgeEndpointKind.Source
+            ? GetEdgeAnchorRatios(edge.Id).SrcRatio
+            : GetEdgeAnchorRatios(edge.Id).DstRatio;
+
+        if (newSrcNodeId == oldSrcNodeId && newDstNodeId == oldDstNodeId)
+        {
+            if (Math.Abs(finalRatio - _origAnchorRatio) > 0.001)
+            {
+                var prevR = _origAnchorRatio;
+                CommandManager.Execute(new RelayCommand("Adjust Link Anchor",
+                    () => SetEdgeAnchorRatio(edge.Id, endpoint, finalRatio),
+                    () => SetEdgeAnchorRatio(edge.Id, endpoint, prevR)));
+                ModelMutated?.Invoke();
+            }
+            return;
+        }
+
+        SetEdgeAnchorRatio(edge.Id, endpoint, 0.5);
+        CommandManager.Execute(new RelayCommand("Reconnect Link",
+            () =>
+            {
+                edge.SourceNodeId = newSrcNodeId;
+                edge.TargetNodeId = newDstNodeId;
+                rel.SourceId = newSrcElemId;
+                rel.TargetId = newDstElemId;
+            },
+            () =>
+            {
+                edge.SourceNodeId = oldSrcNodeId;
+                edge.TargetNodeId = oldDstNodeId;
+                rel.SourceId = oldSrcElemId;
+                rel.TargetId = oldDstElemId;
+            }));
+
+        StatusChanged?.Invoke($"Reconnected link to '{targetElem.Name}'");
+        ModelMutated?.Invoke();
+    }
+
+    private sealed class RelayCommand(string description, Action executeAction, Action undoAction) : IModelCommand
+    {
+        public string Description => description;
+        public void Execute() => executeAction();
+        public void Undo() => undoAction();
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
@@ -1516,11 +2161,43 @@ public sealed class DiagramCanvas : Control
             return;
         }
 
+        if (_reconnectingEdge is not null && _reconnectingEndpoint != EdgeEndpointKind.None)
+        {
+            _reconnectHoverNode = HitTestNode(worldPos);
+            if (_reconnectHoverNode is not null)
+            {
+                var attachedNodeId = _reconnectingEndpoint == EdgeEndpointKind.Source
+                    ? _reconnectingEdge.SourceNodeId
+                    : _reconnectingEdge.TargetNodeId;
+                if (_reconnectHoverNode.Id == attachedNodeId)
+                {
+                    var ratio = ComputeRatioForPointOnNode(_reconnectHoverNode, worldPos);
+                    SetEdgeAnchorRatio(_reconnectingEdge.Id, _reconnectingEndpoint, ratio);
+                }
+            }
+            Cursor = ReconnectCursor;
+            InvalidateVisual();
+            return;
+        }
+
         if (_draggingBendpointEdge is not null && _draggingBendpointIndex >= 0 &&
             _draggingBendpointIndex < _draggingBendpointEdge.Waypoints.Count)
         {
-            _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].X = Snap(worldPos.X);
-            _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].Y = Snap(worldPos.Y);
+            if (IsSingleHandleMessageEdge(_draggingBendpointEdge))
+            {
+                var src = Diagram.Nodes.FirstOrDefault(n => n.Id == _draggingBendpointEdge.SourceNodeId);
+                var dst = Diagram.Nodes.FirstOrDefault(n => n.Id == _draggingBendpointEdge.TargetNodeId);
+                var midX = src is not null && dst is not null
+                    ? (GetCenter(src).X + GetCenter(dst).X) / 2.0
+                    : _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].X;
+                _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].X = Snap(midX);
+                _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].Y = Snap(worldPos.Y);
+            }
+            else
+            {
+                _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].X = Snap(worldPos.X);
+                _draggingBendpointEdge.Waypoints[_draggingBendpointIndex].Y = Snap(worldPos.Y);
+            }
             InvalidateVisual();
             return;
         }
@@ -1630,7 +2307,12 @@ public sealed class DiagramCanvas : Control
             return;
         }
 
-        if (SelectedNode is not null && ActiveTool is null)
+        if (SelectedEdge is not null && ActiveTool is null &&
+            (HitTestEdgeEndpoint(SelectedEdge, worldPos) != EdgeEndpointKind.None || HitTestShapeHandle(SelectedEdge, worldPos) >= 0))
+        {
+            Cursor = ReconnectCursor;
+        }
+        else if (SelectedNode is not null && ActiveTool is null)
         {
             var hoverHandle = HitTestResizeHandle(SelectedNode, worldPos);
             Cursor = GetCursorForHandle(hoverHandle);
@@ -1653,6 +2335,21 @@ public sealed class DiagramCanvas : Control
             ViewportChanged?.Invoke();
         }
 
+        if (_reconnectingEdge is not null && _reconnectingEndpoint != EdgeEndpointKind.None)
+        {
+            var targetNode = _reconnectHoverNode ?? HitTestNode(_hoverWorld);
+            if (targetNode is not null)
+                CommitReconnectEdge(_reconnectingEdge, _reconnectingEndpoint, targetNode);
+            else
+                SetEdgeAnchorRatio(_reconnectingEdge.Id, _reconnectingEndpoint, _origAnchorRatio);
+
+            _reconnectingEdge = null;
+            _reconnectingEndpoint = EdgeEndpointKind.None;
+            _reconnectHoverNode = null;
+            Cursor = DefaultCursor;
+            e.Pointer.Capture(null);
+        }
+
         if (_draggingBendpointEdge is not null && _origWaypoints is not null && CommandManager is not null)
         {
             var finalWps = _draggingBendpointEdge.Waypoints.Select(p => p.Clone()).ToList();
@@ -1661,6 +2358,7 @@ public sealed class DiagramCanvas : Control
             _draggingBendpointEdge = null;
             _draggingBendpointIndex = -1;
             _origWaypoints = null;
+            Cursor = DefaultCursor;
             e.Pointer.Capture(null);
             ModelMutated?.Invoke();
         }
@@ -1751,6 +2449,9 @@ public sealed class DiagramCanvas : Control
     {
         base.OnPointerCaptureLost(e);
         _activeGuides.Clear();
+        _reconnectingEdge = null;
+        _reconnectingEndpoint = EdgeEndpointKind.None;
+        _reconnectHoverNode = null;
 
         if (_draggingBendpointEdge is not null && _origWaypoints is not null)
         {
