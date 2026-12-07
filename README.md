@@ -1,6 +1,6 @@
 # MUML
 
-A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmazás (a Modelio mintájára), amely több UML-diagramtípust, interaktív vászonkezelést, teljes parancsalapú visszavonás/újraismétlés (Undo/Redo) támogatást, modell-validációt és szkriptelhető elemzőeszközöket kínál.
+A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmazás (a Modelio mintájára), amely több UML-diagramtípust, interaktív vászonkezelést, teljes parancsalapú visszavonás/újraismétlés (Undo/Redo) támogatást, modell-validációt és szkriptelhető elemzőeszközöket kínál. Natív `.NET` és Avalonia felépítésének köszönhetően **Windows és Linux rendszeren is fut**.
 
 ---
 
@@ -24,7 +24,7 @@ A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmaz�
 
 ### State Machine Diagram (Állapotgép-diagram)
 * Állapotok (`State`), összetett állapotok (`CompositeState`), kezdeti/végállapotok és pszeudoállapotok kezelése.
-* Beágyazott állapotok és összetett állapotokon belüli átmenetek (`Transition`) kijelölése és szerkesztése.
+* Beágyazott állapotok és összetett állapotokon belüli átmenetek (`Transition`) kijelölése és szerkeszthetése.
 * `entry /`, `do /` és `exit /` események és akciók támogatása.
 
 ---
@@ -63,15 +63,15 @@ A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmaz�
   * `ModelioClone.Modules.Uml` — UML moduldefiníciók, paletták és alapértelmezett stílusok.
   * `ModelioClone.Services` — Automatikus elrendezés (`Layout`), konzisztencia-ellenőrzés (`Audit`), vizuális lekérdezés (`Query`) és Python szkriptelés (`Scripting`).
   * `ModelioClone.Desktop` — Avalonia UI asztali alkalmazás, interaktív `DiagramCanvas`, minimap, modellfa és dialógusablakok.
-* `tests/ModelioClone.Tests` — Automatikus egységtesztek[cite: 10].
-* `ModelioClone.slnx` — Megoldásfájl[cite: 10].
+* `tests/ModelioClone.Tests` — Automatikus egységtesztek.
+* `ModelioClone.slnx` — Megoldásfájl.
 
 ---
 
-## Fejlesztés és futtatás
+## Fejlesztés, futtatás és Linux támogatás
 
-### Visual Studio-ban
-1. Nyisd meg a `ModelioClone.slnx` fájlt[cite: 10].
+### Visual Studio-ban (Windows)
+1. Nyisd meg a `ModelioClone.slnx` fájlt.
 2. Állítsd be a `ModelioClone.Desktop` projektet indítandó projektként.
 3. Fordítsd le (`Ctrl + Shift + B`) és indítsd el (`F5`).
 
@@ -79,4 +79,4 @@ A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmaz�
 ```bash
 dotnet build ModelioClone.slnx
 dotnet test ModelioClone.slnx
-dotnet run --project src/ModelioClone.Desktop
+dotnet run --project src/ModelioClone.Desktop/ModelioClone.Desktop.csproj
