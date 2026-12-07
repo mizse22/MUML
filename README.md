@@ -101,9 +101,7 @@ A **MUML** egy C# / .NET 10 és Avalonia UI alapú asztali UML modellező alkalm
 
 ---
 
-## Fejlesztés, futtatás és Linux támogatás
-
-## Letöltés (Windows)
+## Letöltés (Windows), futtatás és Linux támogatás
 
 **[⬇️ MUML.exe letöltése](https://github.com/mizse22/MUML/releases/latest/download/MUML.exe)** (Windows 64 bit, kb. 122 MB)
 
