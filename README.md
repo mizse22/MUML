@@ -103,6 +103,14 @@ A **MUML** egy C# / .NET 10 és Avalonia UI alapú asztali UML modellező alkalm
 
 ## Fejlesztés, futtatás és Linux támogatás
 
+## Letöltés (Windows)
+
+**[⬇️ MUML.exe letöltése](https://github.com/mizse22/MUML/releases/latest/download/MUML.exe)** (Windows 64 bit, kb. 122 MB)
+
+1. Töltsd le a `MUML.exe` fájlt.
+2. Indítsd el dupla kattintással, telepíteni nem kell.
+3. Mivel az alkalmazás nincs digitálisan aláírva, a Windows SmartScreen figyelmeztethet. Ilyenkor kattints a **További információ → Futtatás mindenképpen** gombra.
+
 ### Visual Studio-ban (Windows)
 1. Nyisd meg a `ModelioClone.slnx` fájlt.
 2. Állítsd be a `ModelioClone.Desktop` projektet indítandó projektként.
