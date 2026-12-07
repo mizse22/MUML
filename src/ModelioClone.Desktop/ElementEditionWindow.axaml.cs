@@ -15,6 +15,7 @@ public partial class ElementEditionWindow : Window
     private readonly CommandManager _commands;
     private readonly Action _onChanged;
     private readonly List<string> _regions = [];
+    private readonly List<string> _pins = [];
     private bool _committed;
 
     public ElementEditionWindow()
@@ -45,11 +46,13 @@ public partial class ElementEditionWindow : Window
 
         var isClassifier = element.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType";
         var isState = element.ElementType is "uml:State" or "uml:CompositeState";
+        var isAction = element.ElementType == "uml:Action";
 
         AttributesTab.IsVisible = isClassifier;
         OperationsTab.IsVisible = isClassifier;
         StateBehaviorTab.IsVisible = isState;
         CompositeRegionPanel.IsVisible = element.ElementType == "uml:CompositeState";
+        ActionPinsTab.IsVisible = isAction;
 
         var docLines = (element.Documentation ?? string.Empty).Split('\n').Select(l => l.Trim()).ToList();
         StateEntryBox.Text = ExtractPrefixedLine(docLines, "entry /");
@@ -65,6 +68,11 @@ public partial class ElementEditionWindow : Window
                 var rName = line.Trim('-').Trim();
                 _regions.Add(string.IsNullOrWhiteSpace(rName) ? $"Region {_regions.Count + 1}" : rName);
             }
+            else if (line.StartsWith("inPin:", StringComparison.OrdinalIgnoreCase)
+                || line.StartsWith("outPin:", StringComparison.OrdinalIgnoreCase))
+            {
+                _pins.Add(line);
+            }
             else
             {
                 remainingDoc.Add(line);
@@ -73,6 +81,7 @@ public partial class ElementEditionWindow : Window
 
         ElementDocBox.Text = string.Join('\n', remainingDoc);
         RefreshRegionsList();
+        RefreshPinsList();
 
         var visValues = Enum.GetValues<VisibilityKind>();
         AttrVisBox.ItemsSource = visValues;
@@ -106,6 +115,28 @@ public partial class ElementEditionWindow : Window
     private void RefreshRegionsList()
     {
         RegionsList.ItemsSource = _regions.ToList();
+    }
+
+    private void RefreshPinsList()
+    {
+        PinsList.ItemsSource = _pins.ToList();
+    }
+
+    private void OnAddPinClick(object? sender, RoutedEventArgs e)
+    {
+        var name = string.IsNullOrWhiteSpace(PinNameBox.Text) ? "pin" : PinNameBox.Text.Trim();
+        var isOut = PinDirectionBox.SelectedIndex == 1;
+        _pins.Add(isOut ? $"outPin: {name}" : $"inPin: {name}");
+        PinNameBox.Text = string.Empty;
+        RefreshPinsList();
+    }
+
+    private void OnRemovePinClick(object? sender, RoutedEventArgs e)
+    {
+        var idx = PinsList.SelectedIndex;
+        if (idx < 0 || idx >= _pins.Count) return;
+        _pins.RemoveAt(idx);
+        RefreshPinsList();
     }
 
     private void OnAddRegionClick(object? sender, RoutedEventArgs e)
@@ -264,6 +295,9 @@ public partial class ElementEditionWindow : Window
 
         foreach (var reg in _regions)
             lines.Add($"--- {reg}");
+
+        foreach (var pin in _pins)
+            lines.Add(pin);
 
         var nextDoc = string.Join('\n', lines);
 

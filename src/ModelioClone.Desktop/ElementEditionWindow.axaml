@@ -92,6 +92,22 @@
 					</StackPanel>
 				</StackPanel>
 			</TabItem>
+
+			<TabItem x:Name="ActionPinsTab" Header="Action Pins">
+				<DockPanel Margin="10">
+					<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+						<ComboBox x:Name="PinDirectionBox" Width="110">
+							<ComboBoxItem Content="Input (in)" IsSelected="True" />
+							<ComboBoxItem Content="Output (out)" />
+						</ComboBox>
+						<TextBox x:Name="PinNameBox" Width="180" PlaceholderText="Pin name (pl. item)" />
+						<Button Content="Add Pin" Click="OnAddPinClick" />
+						<Button Content="Remove Pin" Click="OnRemovePinClick" />
+					</StackPanel>
+
+					<ListBox x:Name="PinsList" />
+				</DockPanel>
+			</TabItem>
 		</TabControl>
 	</DockPanel>
 </Window>

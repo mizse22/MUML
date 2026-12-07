@@ -415,7 +415,7 @@ public partial class MainWindow : Window
 
         if (targetElement is null &&
             elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType"
-                or "uml:State" or "uml:CompositeState")
+                or "uml:State" or "uml:CompositeState" or "uml:Action")
         {
             await OpenElementEditionAsync(elem, node);
             return;
@@ -1224,7 +1224,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        foreach (var group in def.Palette.GroupBy(p => p.Category))
+        var paletteItems = def.Palette
+            .Where(p => !(_activeDiagram.DiagramType == "uml:ActivityDiagram" && p.TargetType == "uml:ObjectNode"))
+            .ToList();
+
+        foreach (var group in paletteItems.GroupBy(p => p.Category))
         {
             var grid = new WrapPanel
             {
@@ -1389,6 +1393,12 @@ public partial class MainWindow : Window
 
         if (e.Source is TextBox)
             return;
+
+        if (!ctrl && !shift && e.Key == Key.R && CanvasControl.RotateSelectedForkJoin())
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (e.Key is Key.F2 or Key.Enter && _selectedEdge is not null)
         {

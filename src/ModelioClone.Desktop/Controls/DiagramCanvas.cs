@@ -48,6 +48,7 @@ public sealed class DiagramCanvas : Control
     private readonly Dictionary<DiagramNode, Point> _dragOrigPositions = [];
     private readonly Dictionary<Guid, (double SrcRatio, double DstRatio)> _edgeAnchorRatios = [];
     private readonly List<GuideLine> _activeGuides = [];
+    private readonly Dictionary<DiagramPoint, Point> _dragOrigWaypoints = [];
     private PaletteItem? _activeTool;
     private bool _isDraggingSelection;
     private DiagramNode? _resizingNode;
@@ -107,6 +108,50 @@ public sealed class DiagramCanvas : Control
     {
         ClipToBounds = true;
         Focusable = true;
+    }
+
+    public bool RotateSelectedForkJoin()
+    {
+        if (Project is null || Diagram is null || CommandManager is null || SelectedNode is null)
+            return false;
+
+        var elem = Project.FindElement(SelectedNode.ElementId);
+        if (elem?.ElementType != "uml:ForkJoin")
+            return false;
+
+        var node = SelectedNode;
+        var oldW = node.Width;
+        var oldH = node.Height;
+        var oldX = node.X;
+        var oldY = node.Y;
+        var cx = oldX + oldW / 2.0;
+        var cy = oldY + oldH / 2.0;
+
+        var newW = Math.Max(12.0, Snap(oldH));
+        var newH = Math.Max(12.0, Snap(oldW));
+        var newX = Snap(cx - newW / 2.0);
+        var newY = Snap(cy - newH / 2.0);
+
+        CommandManager.Execute(new RelayCommand("Rotate Fork/Join",
+            () =>
+            {
+                node.X = newX;
+                node.Y = newY;
+                node.Width = newW;
+                node.Height = newH;
+            },
+            () =>
+            {
+                node.X = oldX;
+                node.Y = oldY;
+                node.Width = oldW;
+                node.Height = oldH;
+            }));
+
+        ModelMutated?.Invoke();
+        StatusChanged?.Invoke("Rotated Fork/Join");
+        InvalidateVisual();
+        return true;
     }
 
     public void ClearSelection(bool raiseEvent = true)
@@ -1017,7 +1062,7 @@ public sealed class DiagramCanvas : Control
                 break;
 
             case "uml:ForkJoin":
-                context.DrawRectangle(fill, pen, rect, 2, 2);
+                context.DrawRectangle(stroke, pen, rect, 2, 2);
                 break;
 
             case "uml:SendSignal":
@@ -1053,6 +1098,7 @@ public sealed class DiagramCanvas : Control
             case "uml:Action":
                 context.DrawRectangle(fill, pen, rect, 16, 16);
                 DrawCenteredText(context, elem?.Name ?? "Action", rect, textBrush, node.Style.FontSize, true);
+                DrawActionPins(context, rect, elem, fill, pen, textBrush);
                 break;
 
             case "uml:State" or "uml:CompositeState":
@@ -1100,6 +1146,50 @@ public sealed class DiagramCanvas : Control
                     context.DrawRectangle(Brushes.DodgerBlue, handlePen, handleRect);
                 }
             }
+        }
+    }
+
+    private static void DrawActionPins(
+        DrawingContext ctx,
+        Rect actionRect,
+        ModelElement? elem,
+        IBrush fill,
+        IPen pen,
+        IBrush textBrush)
+    {
+        if (elem is null || string.IsNullOrWhiteSpace(elem.Documentation))
+            return;
+
+        var inPins = new List<string>();
+        var outPins = new List<string>();
+        foreach (var rawLine in elem.Documentation.Split('\n'))
+        {
+            var line = rawLine.Trim();
+            if (line.StartsWith("inPin:", StringComparison.OrdinalIgnoreCase))
+                inPins.Add(line["inPin:".Length..].Trim());
+            else if (line.StartsWith("outPin:", StringComparison.OrdinalIgnoreCase))
+                outPins.Add(line["outPin:".Length..].Trim());
+        }
+
+        const double pinSize = 10;
+        for (int i = 0; i < inPins.Count; i++)
+        {
+            var py = actionRect.Y + 10 + i * 16;
+            if (py + pinSize > actionRect.Bottom - 4) break;
+            var pinRect = new Rect(actionRect.X - pinSize / 2, py, pinSize, pinSize);
+            ctx.DrawRectangle(fill, pen, pinRect);
+            if (!string.IsNullOrWhiteSpace(inPins[i]))
+                DrawSingleLine(ctx, inPins[i], pinRect.X - 64, pinRect.Y - 2, 60, textBrush, 9.5, false, false, false, false);
+        }
+
+        for (int i = 0; i < outPins.Count; i++)
+        {
+            var py = actionRect.Y + 10 + i * 16;
+            if (py + pinSize > actionRect.Bottom - 4) break;
+            var pinRect = new Rect(actionRect.Right - pinSize / 2, py, pinSize, pinSize);
+            ctx.DrawRectangle(fill, pen, pinRect);
+            if (!string.IsNullOrWhiteSpace(outPins[i]))
+                DrawSingleLine(ctx, outPins[i], pinRect.Right + 4, pinRect.Y - 2, 60, textBrush, 9.5, false, false, false, false);
         }
     }
 
@@ -1172,6 +1262,59 @@ public sealed class DiagramCanvas : Control
         var cy = node.Y * Diagram.Zoom + Diagram.PanY;
         headerScreenRect = new Rect(cx, cy, laneW * Diagram.Zoom, 30);
         return lanes[col];
+    }
+
+    private (DiagramNode? ContainerNode, ModelElement? LaneElem) FindEnclosingPartitionLane(Point worldPos, DiagramNode? excludeNode = null)
+    {
+        if (Diagram is null || Project is null) return (null, null);
+        foreach (var n in Diagram.Nodes
+            .Where(n => n != excludeNode && Project.FindElement(n.ElementId)?.ElementType is "uml:Partition" or "uml:HorizontalPartition")
+            .OrderByDescending(n => n.ZIndex))
+        {
+            if (!new Rect(n.X, n.Y, n.Width, n.Height).Contains(worldPos))
+                continue;
+            var partElem = Project.FindElement(n.ElementId);
+            if (partElem is null) continue;
+            var lane = GetHitPartitionLane(n, partElem, worldPos, out _);
+            return (n, lane);
+        }
+        return (null, null);
+    }
+
+    private void AttachToPartitionIfInside(ModelElement childElem, DiagramNode childNode, Point worldPos)
+    {
+        if (Project is null || Diagram is null || CommandManager is null) return;
+        var (_, targetLane) = FindEnclosingPartitionLane(worldPos, childNode);
+        if (targetLane is null || targetLane.Id == childElem.Id || childElem.ParentId == targetLane.Id)
+            return;
+
+        var oldParentId = childElem.ParentId;
+        var oldParentElem = oldParentId is Guid pid ? Project.FindElement(pid) : Project.RootPackage;
+
+        CommandManager.Execute(new RelayCommand("Assign Node to Partition",
+            () =>
+            {
+                oldParentElem?.Children.Remove(childElem);
+                childElem.ParentId = targetLane.Id;
+                if (!targetLane.Children.Contains(childElem))
+                    targetLane.Children.Add(childElem);
+            },
+            () =>
+            {
+                targetLane.Children.Remove(childElem);
+                childElem.ParentId = oldParentId;
+                if (oldParentElem is not null && !oldParentElem.Children.Contains(childElem))
+                    oldParentElem.Children.Add(childElem);
+            }));
+    }
+
+    private void CollectPartitionDescendants(ModelElement partitionRoot, HashSet<Guid> result)
+    {
+        foreach (var child in partitionRoot.Children)
+        {
+            result.Add(child.Id);
+            CollectPartitionDescendants(child, result);
+        }
     }
 
     private static void DrawVerticalPartition(
@@ -1316,8 +1459,6 @@ public sealed class DiagramCanvas : Control
             }
         }
     }
-
-    private static bool DiagramHasSpace(Rect rect, double y) => y < rect.Bottom - 16;
 
     private static void DrawNote(DrawingContext ctx, Rect r, IBrush fill, IPen pen, IBrush textBrush, string text, double fontSize)
     {
@@ -1851,6 +1992,39 @@ public sealed class DiagramCanvas : Control
         }
 
         var hitNode = HitTestNode(worldPos);
+        var hitNodeType = hitNode is not null ? Project.FindElement(hitNode.ElementId)?.ElementType : null;
+
+        if (ActiveTool is null && (hitNode is null || hitNodeType is "uml:Partition" or "uml:HorizontalPartition" or "uml:CompositeState"))
+        {
+            var edgeHit = HitTestEdge(worldPos, out var segIdx);
+            if (edgeHit is not null)
+            {
+                SelectEdge(edgeHit);
+
+                if (e.ClickCount == 2)
+                {
+                    if (mods.HasFlag(KeyModifiers.Control))
+                    {
+                        var newList = edgeHit.Waypoints.Select(p => p.Clone()).ToList();
+                        var insertAt = newList.Count == 0 ? 0 : Math.Clamp(segIdx, 0, newList.Count);
+                        newList.Insert(insertAt, new DiagramPoint(Snap(worldPos.X), Snap(worldPos.Y)));
+                        CommandManager.Execute(new UpdateEdgeRoutingCommand(edgeHit, edgeHit.IsOrthogonal, newList));
+                        StatusChanged?.Invoke("Added bendpoint (drag blue dot to reshape)");
+                    }
+                    else
+                    {
+                        EdgeEditRequested?.Invoke(edgeHit);
+                    }
+                }
+                else
+                {
+                    StatusChanged?.Invoke("Link selected (drag blue dots to shape or reconnect, double-click to edit)");
+                }
+
+                InvalidateVisual();
+                return;
+            }
+        }
 
         if (e.ClickCount == 2 && ActiveTool is null && hitNode is not null)
         {
@@ -1882,7 +2056,13 @@ public sealed class DiagramCanvas : Control
                 var parentCompElem = hitNode is not null && hitType == "uml:CompositeState"
                     ? Project.FindElement(hitNode.ElementId)
                     : null;
+
+                var (_, hitLaneElem) = hitNode is not null && hitType is "uml:Partition" or "uml:HorizontalPartition"
+                    ? FindEnclosingPartitionLane(worldPos, null)
+                    : (null, null);
+
                 var ownerId = parentCompElem?.Id
+                    ?? hitLaneElem?.Id
                     ?? (Diagram.OwnerElementId != Guid.Empty ? Diagram.OwnerElementId : Project.RootPackage.Id);
 
                 if (targetType is "uml:Partition" or "uml:HorizontalPartition")
@@ -1904,10 +2084,10 @@ public sealed class DiagramCanvas : Control
                 {
                     Name = defaultName,
                     ElementType = targetType,
-                    ParentId = parentCompElem?.Id
+                    ParentId = parentCompElem?.Id ?? hitLaneElem?.Id
                 };
                 var (w, h, z) = GetDefaultNodeLayout(targetType, Diagram.DiagramType);
-                if (parentCompElem is not null && hitNode is not null)
+                if ((parentCompElem is not null || hitLaneElem is not null) && hitNode is not null)
                     z = Math.Max(z, hitNode.ZIndex + 1);
 
                 var x = Snap(worldPos.X);
@@ -2065,12 +2245,13 @@ public sealed class DiagramCanvas : Control
         foreach (var n in _selectedNodes.ToList())
         {
             var elem = Project.FindElement(n.ElementId);
-            if (elem?.ElementType == "uml:CompositeState")
+            if (elem?.ElementType is "uml:CompositeState" or "uml:Partition" or "uml:HorizontalPartition")
             {
-                var childIds = elem.Children.Select(c => c.Id).ToHashSet();
+                var descendantIds = new HashSet<Guid>();
+                CollectPartitionDescendants(elem, descendantIds);
                 foreach (var childNode in Diagram.Nodes)
                 {
-                    if (!_dragOrigPositions.ContainsKey(childNode) && childIds.Contains(childNode.ElementId))
+                    if (!_dragOrigPositions.ContainsKey(childNode) && descendantIds.Contains(childNode.ElementId))
                         _dragOrigPositions[childNode] = new Point(childNode.X, childNode.Y);
                 }
             }
@@ -2085,6 +2266,17 @@ public sealed class DiagramCanvas : Control
                 {
                     _dragOrigPositions[other] = new Point(other.X, other.Y);
                 }
+            }
+        }
+
+        _dragOrigWaypoints.Clear();
+        var movedNodeIds = _dragOrigPositions.Keys.Select(n => n.Id).ToHashSet();
+        foreach (var edge in Diagram.Edges)
+        {
+            if (movedNodeIds.Contains(edge.SourceNodeId) && movedNodeIds.Contains(edge.TargetNodeId))
+            {
+                foreach (var wp in edge.Waypoints)
+                    _dragOrigWaypoints[wp] = new Point(wp.X, wp.Y);
             }
         }
 
@@ -2366,6 +2558,11 @@ public sealed class DiagramCanvas : Control
             {
                 ApplySmartGuides(dx, dy);
             }
+            foreach (var (wp, origWp) in _dragOrigWaypoints)
+            {
+                wp.X = Snap(origWp.X + dx);
+                wp.Y = Snap(origWp.Y + dy);
+            }
 
             InvalidateVisual();
             ViewportChanged?.Invoke();
@@ -2378,7 +2575,7 @@ public sealed class DiagramCanvas : Control
             var dy = worldPos.Y - _dragStartWorld.Y;
             var elemType = Project?.FindElement(_resizingNode.ElementId)?.ElementType;
             var minW = elemType == "uml:ExecutionSpec" ? 10.0 : elemType == "uml:ForkJoin" ? 12.0 : 24.0;
-            var minH = elemType == "uml:ForkJoin" ? 8.0 : 20.0;
+            var minH = elemType == "uml:ForkJoin" ? 12.0 : 20.0;
 
             double x = _origNodeRect.X;
             double y = _origNodeRect.Y;
@@ -2511,8 +2708,16 @@ public sealed class DiagramCanvas : Control
                 }
 
                 var elem = Project.FindElement(node.ElementId);
-                if (elem is not null && elem.ElementType is "uml:State" or "uml:InitialState" or "uml:FinalState" or "uml:ShallowHistory" or "uml:DeepHistory")
-                    AttachToCompositeIfInside(elem, node, new Point(finalX + node.Width / 2, finalY + node.Height / 2));
+                if (elem is not null)
+                {
+                    var center = new Point(finalX + node.Width / 2, finalY + node.Height / 2);
+                    if (elem.ElementType is "uml:State" or "uml:InitialState" or "uml:FinalState" or "uml:ShallowHistory" or "uml:DeepHistory")
+                        AttachToCompositeIfInside(elem, node, center);
+                    else if (elem.ElementType is "uml:Action" or "uml:Decision" or "uml:ForkJoin"
+                        or "uml:SendSignal" or "uml:AcceptEvent" or "uml:TimeEvent"
+                        or "uml:ActivityInitial" or "uml:ActivityFinal" or "uml:FlowFinal")
+                        AttachToPartitionIfInside(elem, node, center);
+                }
             }
 
             if (moves.Count == 1)
