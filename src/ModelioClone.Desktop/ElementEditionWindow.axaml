@@ -1,184 +1,73 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:controls="clr-namespace:ModelioClone.Desktop.Controls"
         x:Class="ModelioClone.Desktop.ElementEditionWindow"
-        Title="Edition"
-        Width="700" Height="560"
-        MinWidth="560" MinHeight="440"
+        Title="Element Properties"
+        Width="560" Height="460"
         WindowStartupLocation="CenterOwner"
         Background="#F4F5F7">
 
-  <DockPanel>
-    <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="14,10">
-      <StackPanel Orientation="Horizontal" Spacing="12">
-        <Border Width="36" Height="36" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4">
-          <controls:ModelioIcon x:Name="HeaderIcon" Width="22" Height="22" />
-        </Border>
-        <StackPanel VerticalAlignment="Center">
-          <TextBlock x:Name="HeaderTitleText" Text="Edition of Class" FontSize="15" FontWeight="Bold" Foreground="#0F172A" />
-          <TextBlock x:Name="HeaderSubtitleText" Text="Class" FontSize="12" Foreground="#475569" />
-        </StackPanel>
-      </StackPanel>
-    </Border>
+	<DockPanel Margin="12">
+		<StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">
+			<Button Content="Close" Width="88" Padding="10,5" Click="OnCloseClick" />
+		</StackPanel>
 
-    <Border DockPanel.Dock="Bottom" Background="#F4F5F7" BorderBrush="#CBD5E1" BorderThickness="0,1,0,0" Padding="12,8">
-      <Button Content="Close" HorizontalAlignment="Right" Width="88" Padding="10,5"
-              Click="OnCloseClick" />
-    </Border>
+		<TabControl>
+			<TabItem Header="General">
+				<StackPanel Spacing="10" Margin="10">
+					<TextBlock Text="Name" FontWeight="SemiBold" />
+					<TextBox x:Name="ElementNameBox" />
 
-    <TabControl Margin="8">
-      <TabItem Header="Properties">
-        <Grid RowDefinitions="*,8,150" Margin="4">
-          <Grid Grid.Row="0" ColumnDefinitions="175,8,*">
-            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" Padding="6">
-              <StackPanel Spacing="4">
-                <Border Background="#E2E8F0" BorderBrush="#94A3B8" BorderThickness="1" Padding="6,4" CornerRadius="2">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <controls:ModelioIcon x:Name="SideIcon" Width="16" Height="16" VerticalAlignment="Center" />
-                    <TextBlock x:Name="SideLabelText" Text="UML - Class" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
-                  </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
+					<TextBlock Text="Stereotype" FontWeight="SemiBold" />
+					<TextBox x:Name="ElementStereoBox" />
 
-            <Border Grid.Column="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1">
-              <DockPanel>
-                <Grid DockPanel.Dock="Top" ColumnDefinitions="150,*" Background="#ECEEF2">
-                  <Border Grid.Column="0" BorderBrush="#CBD5E1" BorderThickness="0,0,1,1" Padding="8,5">
-                    <TextBlock Text="Property" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                  </Border>
-                  <Border Grid.Column="1" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="8,5">
-                    <TextBlock Text="Value" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                  </Border>
-                </Grid>
+					<CheckBox x:Name="ElementAbstractCheck" Content="Abstract" />
 
-                <ScrollViewer>
-                  <StackPanel>
-                    <Grid ColumnDefinitions="150,*">
-                      <Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
-                        <TextBlock Text="Name" FontSize="12" VerticalAlignment="Center" />
-                      </Border>
-                      <Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
-                        <TextBox x:Name="PropNameBox" FontSize="12" BorderThickness="0" Background="Transparent" />
-                      </Border>
-                    </Grid>
+					<TextBlock Text="Documentation" FontWeight="SemiBold" />
+					<TextBox x:Name="ElementDocBox" AcceptsReturn="True" Height="120" TextWrapping="Wrap" />
+				</StackPanel>
+			</TabItem>
 
-                    <Grid ColumnDefinitions="150,*">
-                      <Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
-                        <TextBlock Text="Visibility" FontSize="12" VerticalAlignment="Center" />
-                      </Border>
-                      <Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
-                        <ComboBox x:Name="PropVisBox" HorizontalAlignment="Stretch" FontSize="12" BorderThickness="0" Background="Transparent" />
-                      </Border>
-                    </Grid>
+			<TabItem Header="Attributes">
+				<DockPanel Margin="10">
+					<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
+						<TextBox x:Name="AttrNameBox" Width="130" PlaceholderText="Name" />
+						<ComboBox x:Name="AttrTypeBox" Width="140" />
+						<ComboBox x:Name="AttrVisBox" Width="90" />
+						<CheckBox x:Name="AttrStaticCheck" Content="Static" VerticalAlignment="Center" />
+						<Button Content="Add" Click="OnAddAttributeClick" />
+					</StackPanel>
 
-                    <Grid ColumnDefinitions="150,*">
-                      <Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
-                        <TextBlock Text="Abstract" FontSize="12" VerticalAlignment="Center" />
-                      </Border>
-                      <Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,3">
-                        <CheckBox x:Name="PropAbstractCheck" />
-                      </Border>
-                    </Grid>
+					<Button DockPanel.Dock="Bottom" Content="Remove Selected" HorizontalAlignment="Left" Margin="0,8,0,0"
+							Click="OnRemoveAttributeClick" />
 
-                    <Grid ColumnDefinitions="150,*">
-                      <Border Grid.Column="0" BorderBrush="#E2E8F0" BorderThickness="0,0,1,1" Padding="8,6">
-                        <TextBlock Text="Stereotype" FontSize="12" VerticalAlignment="Center" />
-                      </Border>
-                      <Border Grid.Column="1" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="4,2">
-                        <TextBox x:Name="PropStereoBox" FontSize="12" PlaceholderText="e.g. entity, service" BorderThickness="0" Background="Transparent" />
-                      </Border>
-                    </Grid>
-                  </StackPanel>
-                </ScrollViewer>
-              </DockPanel>
-            </Border>
-          </Grid>
+					<ListBox x:Name="AttributesList" SelectionChanged="OnAttributeSelectionChanged" />
+				</DockPanel>
+			</TabItem>
 
-          <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1">
-            <DockPanel>
-              <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="8,4">
-                <TextBlock Text="Description" FontSize="12" FontWeight="SemiBold" Foreground="#334155" />
-              </Border>
-              <TextBox x:Name="PropDocBox" AcceptsReturn="True" TextWrapping="Wrap"
-                       PlaceholderText="Enter note text here..." BorderThickness="0" FontSize="12" Padding="8" />
-            </DockPanel>
-          </Border>
-        </Grid>
-      </TabItem>
+			<TabItem Header="Operations">
+				<DockPanel Margin="10">
+					<StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+						<StackPanel Orientation="Horizontal" Spacing="6">
+							<TextBox x:Name="OpNameBox" Width="130" PlaceholderText="Method name" />
+							<ComboBox x:Name="OpReturnTypeBox" Width="130" />
+							<ComboBox x:Name="OpVisBox" Width="90" />
+							<CheckBox x:Name="OpStaticCheck" Content="Static" VerticalAlignment="Center" />
+							<Button Content="Add" Click="OnAddOperationClick" />
+						</StackPanel>
 
-      <TabItem x:Name="AttributesTab" Header="Attributes">
-        <DockPanel Margin="6">
-          <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0">
-            <Grid ColumnDefinitions="64,*,*">
-              <ComboBox x:Name="AttrVisBox" FontSize="12" Margin="0,0,4,0" />
-              <TextBox x:Name="AttrNameBox" Grid.Column="1" PlaceholderText="name" FontSize="12" Margin="0,0,4,0" />
-              <TextBox x:Name="AttrTypeBox" Grid.Column="2" PlaceholderText="type (e.g. string, int)" FontSize="12" />
-            </Grid>
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBox x:Name="AttrMultBox" PlaceholderText="multiplicity (e.g. 0..*)" FontSize="12" Margin="0,0,8,0" />
-              <CheckBox x:Name="AttrStaticCheck" Grid.Column="1" Content="Static" FontSize="12" />
-            </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Button Content="Add" Click="OnAddAttributeClick" Padding="12,4" />
-              <Button Content="Update" Click="OnUpdateAttributeClick" Padding="12,4" />
-              <Button Content="Remove" Click="OnRemoveAttributeClick" Padding="12,4" />
-            </StackPanel>
-          </StackPanel>
+						<StackPanel Orientation="Horizontal" Spacing="6">
+							<TextBox x:Name="ParamNameBox" Width="120" PlaceholderText="Param name" />
+							<ComboBox x:Name="ParamTypeBox" Width="140" />
+							<Button Content="Add Param" Click="OnAddParameterClick" />
+						</StackPanel>
+					</StackPanel>
 
-          <ListBox x:Name="AttributesList" FontSize="12" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
-                   SelectionChanged="OnAttributeSelected" />
-        </DockPanel>
-      </TabItem>
+					<Button DockPanel.Dock="Bottom" Content="Remove Selected" HorizontalAlignment="Left" Margin="0,8,0,0"
+							Click="OnRemoveOperationClick" />
 
-      <TabItem x:Name="OperationsTab" Header="Operations">
-        <DockPanel Margin="6">
-          <StackPanel DockPanel.Dock="Bottom" Spacing="6" Margin="0,8,0,0">
-            <Grid ColumnDefinitions="64,*,*">
-              <ComboBox x:Name="OpVisBox" FontSize="12" Margin="0,0,4,0" />
-              <TextBox x:Name="OpNameBox" Grid.Column="1" PlaceholderText="name" FontSize="12" Margin="0,0,4,0" />
-              <TextBox x:Name="OpRetBox" Grid.Column="2" PlaceholderText="return type (e.g. void)" FontSize="12" />
-            </Grid>
-            <TextBox x:Name="OpParamsBox" PlaceholderText="parameters (e.g. id:int, name:string)" FontSize="12" />
-            <StackPanel Orientation="Horizontal" Spacing="14">
-              <CheckBox x:Name="OpStaticCheck" Content="Static" FontSize="12" />
-              <CheckBox x:Name="OpAbstractCheck" Content="Abstract" FontSize="12" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <Button Content="Add" Click="OnAddOperationClick" Padding="12,4" />
-              <Button Content="Update" Click="OnUpdateOperationClick" Padding="12,4" />
-              <Button Content="Remove" Click="OnRemoveOperationClick" Padding="12,4" />
-            </StackPanel>
-          </StackPanel>
-
-          <ListBox x:Name="OperationsList" FontSize="12" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1"
-                   SelectionChanged="OnOperationSelected" />
-        </DockPanel>
-      </TabItem>
-
-      <TabItem x:Name="SymbolTab" Header="Symbol">
-        <ScrollViewer Margin="8">
-          <StackPanel Spacing="10">
-            <TextBlock Text="Fill Color" FontWeight="SemiBold" FontSize="12" />
-            <WrapPanel x:Name="FillSwatchesPanel" />
-            <TextBox x:Name="SymFillBox" PlaceholderText="#FFFFFCE8" FontSize="12" Width="180" HorizontalAlignment="Left" />
-
-            <TextBlock Text="Border Color" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-            <WrapPanel x:Name="StrokeSwatchesPanel" />
-            <TextBox x:Name="SymStrokeBox" PlaceholderText="#FF9C7A2C" FontSize="12" Width="180" HorizontalAlignment="Left" />
-
-            <TextBlock Text="Font Size" FontWeight="SemiBold" FontSize="12" Margin="0,4,0,0" />
-            <TextBox x:Name="SymFontSizeBox" PlaceholderText="12" FontSize="12" Width="100" HorizontalAlignment="Left" />
-
-            <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,4,0,0">
-              <CheckBox x:Name="SymShowAttrCheck" Content="Show Attributes" FontSize="12" />
-              <CheckBox x:Name="SymShowOpsCheck" Content="Show Operations" FontSize="12" />
-            </StackPanel>
-
-            <Button Content="Apply Symbol Style" Click="OnApplySymbolClick" HorizontalAlignment="Left" Padding="12,5" />
-          </StackPanel>
-        </ScrollViewer>
-      </TabItem>
-    </TabControl>
-  </DockPanel>
+					<ListBox x:Name="OperationsList" />
+				</DockPanel>
+			</TabItem>
+		</TabControl>
+	</DockPanel>
 </Window>

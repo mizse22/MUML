@@ -469,7 +469,7 @@ public partial class MainWindow : Window
 
     private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)
     {
-        var dialog = new ElementEditionWindow(element, node, _commands, RefreshAllViews);
+        var dialog = new ElementEditionWindow(element, node, _commands, RefreshAllViews, _project);
         await dialog.ShowDialog(this);
         RefreshAllViews();
     }
