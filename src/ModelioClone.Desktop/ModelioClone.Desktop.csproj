@@ -1,27 +1,27 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
-  <ItemGroup>
-    <ProjectReference Include="..\ModelioClone.Core\ModelioClone.Core.csproj" />
-    <ProjectReference Include="..\ModelioClone.Modules.Uml\ModelioClone.Modules.Uml.csproj" />
-    <ProjectReference Include="..\ModelioClone.Modules.Bpmn\ModelioClone.Modules.Bpmn.csproj" />
-    <ProjectReference Include="..\ModelioClone.Modules.Archimate\ModelioClone.Modules.Archimate.csproj" />
-    <ProjectReference Include="..\ModelioClone.Services\ModelioClone.Services.csproj" />
-  </ItemGroup>
+	<ItemGroup>
+		<ProjectReference Include="..\ModelioClone.Core\ModelioClone.Core.csproj" />
+		<ProjectReference Include="..\ModelioClone.Modules.Uml\ModelioClone.Modules.Uml.csproj" />
+		<ProjectReference Include="..\ModelioClone.Modules.Bpmn\ModelioClone.Modules.Bpmn.csproj" />
+		<ProjectReference Include="..\ModelioClone.Modules.Archimate\ModelioClone.Modules.Archimate.csproj" />
+		<ProjectReference Include="..\ModelioClone.Services\ModelioClone.Services.csproj" />
+	</ItemGroup>
 
-  <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-  </ItemGroup>
+	<ItemGroup>
+		<PackageReference Include="Avalonia" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+		<PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+	</ItemGroup>
 
 	<PropertyGroup>
 		<OutputType>WinExe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
-		<BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+		<BuiltInComInteropSupport Condition="'$([MSBuild]::IsOSPlatform(&quot;Windows&quot;))' == 'true'">true</BuiltInComInteropSupport>
 	</PropertyGroup>
 
 </Project>
