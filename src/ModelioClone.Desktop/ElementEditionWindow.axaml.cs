@@ -14,7 +14,6 @@ public partial class ElementEditionWindow : Window
     private readonly DiagramNode? _node;
     private readonly CommandManager _commands;
     private readonly Action _onChanged;
-    private readonly List<ModelParameter> _draftParams = [];
     private bool _committed;
 
     public ElementEditionWindow()
@@ -123,13 +122,27 @@ public partial class ElementEditionWindow : Window
 
     private void OnAddParameterClick(object? sender, RoutedEventArgs e)
     {
+        var selOpIdx = OperationsList.SelectedIndex;
+        if (selOpIdx < 0 || selOpIdx >= _element.Operations.Count) return;
+
         var pName = ParamNameBox.Text?.Trim() ?? string.Empty;
         var pType = (ParamTypeBox.SelectedItem as string ?? ParamTypeBox.Text)?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(pName)) return;
         if (!ModelTypeCatalog.IsValidType(_project, pType, allowVoid: false, allowEmpty: false)) return;
 
-        _draftParams.Add(new ModelParameter { Name = pName, TypeName = pType });
+        var targetOp = _element.Operations[selOpIdx];
+        _commands.Execute(new RelayCommand("Add Method Parameter",
+            () => targetOp.Parameters.Add(new ModelParameter { Name = pName, TypeName = pType }),
+            () =>
+            {
+                if (targetOp.Parameters.Count > 0)
+                    targetOp.Parameters.RemoveAt(targetOp.Parameters.Count - 1);
+            }));
+
         ParamNameBox.Text = string.Empty;
+        RefreshLists();
+        OperationsList.SelectedIndex = selOpIdx;
+        _onChanged();
     }
 
     private void OnAddOperationClick(object? sender, RoutedEventArgs e)
@@ -147,11 +160,9 @@ public partial class ElementEditionWindow : Window
             Name = name,
             ReturnType = retType,
             Visibility = vis,
-            IsStatic = isStatic,
-            Parameters = _draftParams.Select(p => new ModelParameter { Name = p.Name, TypeName = p.TypeName }).ToList()
+            IsStatic = isStatic
         };
 
-        _draftParams.Clear();
         _commands.Execute(new AddOperationCommand(_element, op));
         OpNameBox.Text = string.Empty;
         OpStaticCheck.IsChecked = false;
