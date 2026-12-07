@@ -14,6 +14,19 @@ namespace ModelioClone.Desktop.Controls;
 
 public sealed class DiagramCanvas : Control
 {
+    public static readonly string[] ValidFragmentOperators =
+    [
+        "alt", "opt", "loop", "par", "break", "strict",
+        "seq", "neg", "critical", "ignore", "consider", "assert"
+    ];
+
+    public static string NormalizeFragmentOperator(string? rawName)
+    {
+        var candidate = (rawName ?? string.Empty).Trim().ToLowerInvariant();
+        var match = ValidFragmentOperators.FirstOrDefault(op => op == candidate);
+        return match ?? "alt";
+    }
+
     private enum ResizeHandle
     {
         None,
@@ -46,9 +59,9 @@ public sealed class DiagramCanvas : Control
 
     private readonly HashSet<DiagramNode> _selectedNodes = [];
     private readonly Dictionary<DiagramNode, Point> _dragOrigPositions = [];
+    private readonly Dictionary<DiagramPoint, Point> _dragOrigWaypoints = [];
     private readonly Dictionary<Guid, (double SrcRatio, double DstRatio)> _edgeAnchorRatios = [];
     private readonly List<GuideLine> _activeGuides = [];
-    private readonly Dictionary<DiagramPoint, Point> _dragOrigWaypoints = [];
     private PaletteItem? _activeTool;
     private bool _isDraggingSelection;
     private DiagramNode? _resizingNode;
@@ -992,7 +1005,9 @@ public sealed class DiagramCanvas : Control
 
             case "uml:CombinedFragment" or "uml:InteractionUse":
                 context.DrawRectangle(fill, pen, rect);
-                var opLabel = type == "uml:InteractionUse" ? "ref" : (elem?.Name is { Length: > 0 } nm ? nm : "alt");
+                var opLabel = type == "uml:InteractionUse"
+                    ? "ref"
+                    : NormalizeFragmentOperator(elem?.Name);
                 var tabW = Math.Min(rect.Width * 0.55, Math.Max(48, opLabel.Length * 8 + 20));
                 DrawPolygon(context, ParseBrush("#FFFFF8DC", "#FFFFF8DC"), pen,
                 [
@@ -1003,10 +1018,45 @@ public sealed class DiagramCanvas : Control
                     new(rect.Left, rect.Top + 22)
                 ]);
                 DrawSingleLine(context, opLabel, rect.X + 6, rect.Y + 4, tabW - 12, textBrush, 11, true, false, false, false);
+
+                var fragOperands = new List<string>();
+                var fragGuard = string.Empty;
+                if (!string.IsNullOrWhiteSpace(elem?.Documentation))
+                {
+                    foreach (var rawLine in elem.Documentation.Split('\n'))
+                    {
+                        var trimmed = rawLine.Trim();
+                        if (string.IsNullOrEmpty(trimmed)) continue;
+                        if (trimmed.StartsWith("---", StringComparison.Ordinal))
+                        {
+                            var opName = trimmed.Trim('-').Trim();
+                            fragOperands.Add(string.IsNullOrWhiteSpace(opName) ? $"operand{fragOperands.Count + 1}" : opName);
+                        }
+                        else if (string.IsNullOrEmpty(fragGuard))
+                        {
+                            fragGuard = trimmed.Trim('[', ']');
+                        }
+                    }
+                }
+
                 if (type == "uml:InteractionUse" && !string.IsNullOrWhiteSpace(elem?.Name))
                     DrawCenteredText(context, elem.Name, rect, textBrush, node.Style.FontSize, false);
-                else if (!string.IsNullOrWhiteSpace(elem?.Documentation))
-                    DrawSingleLine(context, $"[{elem.Documentation}]", rect.X + tabW + 8, rect.Y + 4, rect.Width - tabW - 14, textBrush, 10.5, false, false, false, false);
+                else if (!string.IsNullOrWhiteSpace(fragGuard))
+                    DrawSingleLine(context, $"[{fragGuard}]", rect.X + tabW + 8, rect.Y + 4, rect.Width - tabW - 14, textBrush, 10.5, false, false, false, false);
+
+                if (type == "uml:CombinedFragment" && fragOperands.Count > 0)
+                {
+                    var bodyTop = rect.Y + 24;
+                    var secH = Math.Max(24, (rect.Bottom - bodyTop) / fragOperands.Count);
+                    for (int i = 0; i < fragOperands.Count; i++)
+                    {
+                        var sy = bodyTop + i * secH;
+                        if (i > 0 && sy < rect.Bottom - 6)
+                            context.DrawLine(new Pen(stroke, 1.1, DashStyle.Dash), new Point(rect.Left, sy), new Point(rect.Right, sy));
+                        if (sy + 14 < rect.Bottom)
+                            DrawSingleLine(context, $"[{fragOperands[i]}]", rect.X + 10, sy + 3, rect.Width - 20, textBrush, 9.5, false, true, false, false);
+                    }
+                }
                 break;
 
             case "uml:Partition":
@@ -2071,19 +2121,25 @@ public sealed class DiagramCanvas : Control
                     return;
                 }
 
+                var isFragment = targetType == "uml:CombinedFragment";
                 var defaultName = targetType switch
                 {
-                    "uml:CombinedFragment" => "alt",
+                    "uml:CombinedFragment" => NormalizeFragmentOperator(ActiveTool.Label),
                     "uml:InteractionUse" => "RefInteraction",
                     "uml:Constraint" => "constraint",
                     "uml:SystemBoundary" => "System",
                     _ => ActiveTool.Label.Replace(" ", string.Empty).Replace("/", string.Empty)
                 };
 
+                var defaultDoc = isFragment && string.Equals(defaultName, "par", StringComparison.OrdinalIgnoreCase)
+                    ? "--- operand1\n--- operand2"
+                    : string.Empty;
+
                 var newElem = new ModelElement
                 {
                     Name = defaultName,
                     ElementType = targetType,
+                    Documentation = defaultDoc,
                     ParentId = parentCompElem?.Id ?? hitLaneElem?.Id
                 };
                 var (w, h, z) = GetDefaultNodeLayout(targetType, Diagram.DiagramType);
@@ -2558,6 +2614,7 @@ public sealed class DiagramCanvas : Control
             {
                 ApplySmartGuides(dx, dy);
             }
+
             foreach (var (wp, origWp) in _dragOrigWaypoints)
             {
                 wp.X = Snap(origWp.X + dx);
@@ -2733,6 +2790,7 @@ public sealed class DiagramCanvas : Control
 
             _isDraggingSelection = false;
             _dragOrigPositions.Clear();
+            _dragOrigWaypoints.Clear();
             e.Pointer.Capture(null);
         }
 
@@ -2794,6 +2852,7 @@ public sealed class DiagramCanvas : Control
             }
             _isDraggingSelection = false;
             _dragOrigPositions.Clear();
+            _dragOrigWaypoints.Clear();
         }
 
         if (_resizingNode is not null)

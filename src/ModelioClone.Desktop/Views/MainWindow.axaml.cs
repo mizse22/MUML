@@ -154,6 +154,27 @@ public partial class MainWindow : Window
         RefreshWorkspaceList();
     }
 
+    private IEnumerable<(string ClassName, string MethodSignature)> GetDefinedClassesAndMethods()
+    {
+        foreach (var cls in _project.GetAllElements().Where(e => e.ElementType == "uml:Class"))
+        {
+            if (cls.Operations.Count == 0)
+            {
+                yield return (cls.Name, string.Empty);
+                continue;
+            }
+
+            foreach (var op in cls.Operations)
+                yield return (cls.Name, op.FormatSignature());
+        }
+    }
+
+    private string ResolveLifelineDefaultName(string fallbackName)
+    {
+        var firstClass = _project.GetAllElements().FirstOrDefault(e => e.ElementType == "uml:Class");
+        return firstClass is not null ? firstClass.Name : fallbackName;
+    }
+
     private void MarkDirty(bool dirty)
     {
         if (_isDirty == dirty && _hasActiveProject)
@@ -407,25 +428,14 @@ public partial class MainWindow : Window
         if (await ConfirmSaveIfDirtyAsync("closing the project"))
             CloseActiveProject();
     }
-
-    private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
+    private async void OnEdgeDoubleClicked(DiagramEdge edge)
     {
-        var elem = targetElement ?? _project.FindElement(node.ElementId);
-        if (elem is null) return;
-
-        if (targetElement is null &&
-            elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType"
-                or "uml:State" or "uml:CompositeState" or "uml:Action")
-        {
-            await OpenElementEditionAsync(elem, node);
-            return;
-        }
-
-        BeginInlineRename(node, targetElement, targetScreenRect);
+        var rel = _project.FindRelation(edge.RelationId);
+        if (rel is null) return;
+        var dialog = new RelationEditionWindow(_project, rel, edge, _commands, RefreshAllViews);
+        await dialog.ShowDialog(this);
+        RefreshAllViews();
     }
-
-    private async void OnEdgeDoubleClicked(DiagramEdge edge) =>
-        await OpenRelationEditionAsync(edge);
 
     private async void OnInvalidRelationAttempted(string reason)
     {
@@ -466,6 +476,122 @@ public partial class MainWindow : Window
             okBtn.Click += (_, _) => dialog.Close();
 
         await dialog.ShowDialog(this);
+    }
+
+    private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
+    {
+        var elem = targetElement ?? _project.FindElement(node.ElementId);
+        if (elem is null) return;
+
+        if (targetElement is null &&
+            elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType"
+                or "uml:State" or "uml:CompositeState" or "uml:Action")
+        {
+            await OpenElementEditionAsync(elem, node);
+            return;
+        }
+
+        if (targetElement is null && elem.ElementType == "uml:Lifeline")
+        {
+            var classes = _project.GetAllElements()
+                .Where(e => e.ElementType == "uml:Class")
+                .Select(e => e.Name)
+                .Distinct()
+                .ToList();
+
+            if (classes.Count > 0)
+            {
+                var chosen = await ShowClassPickerDialogAsync(classes, elem.Name);
+                if (!string.IsNullOrWhiteSpace(chosen) && chosen != elem.Name)
+                {
+                    _commands.Execute(new RenameElementCommand(elem, chosen));
+                    StatusText.Text = $"Lifeline set to '{chosen}'";
+                }
+                return;
+            }
+        }
+
+        if (targetElement is null && elem.ElementType == "uml:CombinedFragment")
+        {
+            var normalized = DiagramCanvas.NormalizeFragmentOperator(elem.Name);
+            if (elem.Name != normalized)
+                _commands.Execute(new RenameElementCommand(elem, normalized));
+        }
+
+        BeginInlineRename(node, targetElement, targetScreenRect);
+    }
+
+    private async Task<string?> ShowClassPickerDialogAsync(List<string> classNames, string currentName)
+    {
+        string? result = null;
+        var listBox = new ListBox
+        {
+            ItemsSource = classNames,
+            SelectedItem = classNames.Contains(currentName) ? currentName : classNames.FirstOrDefault(),
+            MinHeight = 120
+        };
+
+        var selectBtn = new Button
+        {
+            Content = "Select",
+            Width = 84,
+            Padding = new Thickness(10, 5)
+        };
+        var cancelBtn = new Button
+        {
+            Content = "Cancel",
+            Width = 84,
+            Padding = new Thickness(10, 5)
+        };
+
+        var dialog = new Window
+        {
+            Title = "Select Class for Lifeline",
+            Width = 300,
+            Height = 230,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White
+        };
+
+        selectBtn.Click += (_, _) =>
+        {
+            result = listBox.SelectedItem as string;
+            dialog.Close();
+        };
+        cancelBtn.Click += (_, _) => dialog.Close();
+        listBox.DoubleTapped += (_, _) =>
+        {
+            result = listBox.SelectedItem as string;
+            dialog.Close();
+        };
+
+        var buttons = new StackPanel
+        {
+            [DockPanel.DockProperty] = Dock.Bottom,
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Spacing = 8,
+            Margin = new Thickness(0, 10, 0, 0),
+            Children = { selectBtn, cancelBtn }
+        };
+
+        var label = new TextBlock
+        {
+            [DockPanel.DockProperty] = Dock.Top,
+            Text = "Classes in model:",
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(0, 0, 0, 6)
+        };
+
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(14),
+            Children = { buttons, label, listBox }
+        };
+
+        await dialog.ShowDialog(this);
+        return result;
     }
 
     private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)
@@ -522,8 +648,20 @@ public partial class MainWindow : Window
         var x = Math.Clamp(rect.X, 4, Math.Max(4, CanvasControl.Bounds.Width - boxW - 4));
         var y = Math.Clamp(rect.Y + 2, 4, Math.Max(4, CanvasControl.Bounds.Height - 36));
 
+        var initialText = elem.Name;
+        if (elem.ElementType == "uml:Lifeline" && string.Equals(elem.Name, "Lifeline", StringComparison.OrdinalIgnoreCase))
+        {
+            var firstClass = _project.GetAllElements().FirstOrDefault(e => e.ElementType == "uml:Class");
+            if (firstClass is not null)
+                initialText = firstClass.Name;
+        }
+        else if (elem.ElementType == "uml:CombinedFragment")
+        {
+            initialText = DiagramCanvas.NormalizeFragmentOperator(elem.Name);
+        }
+
         InlineRenameBox.Width = boxW;
-        InlineRenameBox.Text = elem.Name;
+        InlineRenameBox.Text = initialText;
         Canvas.SetLeft(InlineRenameBox, x);
         Canvas.SetTop(InlineRenameBox, y);
         InlineRenameLayer.IsVisible = true;
@@ -546,7 +684,11 @@ public partial class MainWindow : Window
 
         if (apply && elem is not null)
         {
-            var newName = InlineRenameBox.Text?.Trim();
+            var rawName = InlineRenameBox.Text?.Trim() ?? string.Empty;
+            var newName = elem.ElementType == "uml:CombinedFragment"
+                ? DiagramCanvas.NormalizeFragmentOperator(rawName)
+                : rawName;
+
             if (!string.IsNullOrWhiteSpace(newName) && newName != elem.Name)
             {
                 _commands.Execute(new RenameElementCommand(elem, newName));
@@ -1359,6 +1501,18 @@ public partial class MainWindow : Window
     private void ActivatePaletteItem(PaletteItem item)
     {
         CanvasControl.ActiveTool = item;
+        if (_activeDiagram?.DiagramType == "uml:SequenceDiagram" && !item.IsRelation)
+        {
+            var classCount = _project.GetAllElements().Count(e => e.ElementType == "uml:Class");
+            var methodCount = _project.GetAllElements()
+                .Where(e => e.ElementType == "uml:Class")
+                .Sum(e => e.Operations.Count);
+            if (classCount > 0)
+            {
+                StatusText.Text = $"Create tool '{item.Label}': {classCount} class(es), {methodCount} method(s) available in model.";
+                return;
+            }
+        }
         StatusText.Text = item.IsRelation
             ? $"Link tool '{item.Label}': click source node, then target node."
             : $"Create tool '{item.Label}': click on canvas to place.";
