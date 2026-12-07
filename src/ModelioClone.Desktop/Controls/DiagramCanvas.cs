@@ -794,7 +794,6 @@ public sealed class DiagramCanvas : Control
 
         var movingSet = _dragOrigPositions.Keys.ToHashSet();
         var others = Diagram.Nodes.Where(n => !movingSet.Contains(n)).ToList();
-        if (others.Count == 0) return;
 
         double minX = double.MaxValue, minY = double.MaxValue;
         double maxX = double.MinValue, maxY = double.MinValue;
@@ -1245,7 +1244,30 @@ public sealed class DiagramCanvas : Control
     private static void DrawStateContent(DrawingContext ctx, ModelElement? elem, Rect rect, IPen pen, IBrush textBrush, double fontSize, bool forceHeader)
     {
         if (elem is null) return;
-        var hasBody = !string.IsNullOrWhiteSpace(elem.Documentation);
+
+        var behaviorLines = new List<string>();
+        var regionNames = new List<string>();
+        if (!string.IsNullOrWhiteSpace(elem.Documentation))
+        {
+            foreach (var rawLine in elem.Documentation.Split('\n'))
+            {
+                var trimmed = rawLine.Trim();
+                if (string.IsNullOrEmpty(trimmed)) continue;
+                if (trimmed.StartsWith("---", StringComparison.Ordinal))
+                {
+                    var rName = trimmed.Trim('-').Trim();
+                    regionNames.Add(string.IsNullOrWhiteSpace(rName) ? $"Region {regionNames.Count + 1}" : rName);
+                }
+                else if (trimmed.StartsWith("entry /", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.StartsWith("do /", StringComparison.OrdinalIgnoreCase)
+                    || trimmed.StartsWith("exit /", StringComparison.OrdinalIgnoreCase))
+                {
+                    behaviorLines.Add(trimmed);
+                }
+            }
+        }
+
+        var hasBody = behaviorLines.Count > 0 || regionNames.Count > 0;
         if (!hasBody && !forceHeader)
         {
             DrawCenteredText(ctx, elem.Name, rect, textBrush, fontSize, true);
@@ -1257,15 +1279,45 @@ public sealed class DiagramCanvas : Control
         var lineY = headerY + fontSize + 8;
         ctx.DrawLine(pen, new Point(rect.X, lineY), new Point(rect.Right, lineY));
 
-        if (!hasBody) return;
         var y = lineY + 5;
-        foreach (var line in elem.Documentation.Split('\n'))
+        if (behaviorLines.Count > 0)
         {
-            if (y + 14 > rect.Bottom) break;
-            DrawSingleLine(ctx, line.Trim(), rect.X + 8, y, rect.Width - 16, textBrush, 10.5, false, false, false, false);
-            y += 14;
+            var behAreaW = Math.Max(40, rect.Width - 16);
+            foreach (var line in behaviorLines)
+            {
+                if (y + 14 > rect.Bottom) break;
+                var ft = MakeText(line, textBrush, 10.5, false, false);
+                ft.MaxTextWidth = behAreaW;
+                ft.MaxLineCount = 1;
+                ft.Trimming = TextTrimming.CharacterEllipsis;
+                var centeredX = rect.X + 8 + Math.Max(0, (behAreaW - ft.Width) / 2);
+                ctx.DrawText(ft, new Point(centeredX, y));
+                y += 14;
+            }
+        }
+
+        if (regionNames.Count > 0 && y + 18 < rect.Bottom)
+        {
+            y += 3;
+            ctx.DrawLine(pen, new Point(rect.X, y), new Point(rect.Right, y));
+
+            var bodyTop = y;
+            var colW = rect.Width / regionNames.Count;
+
+            for (int i = 0; i < regionNames.Count; i++)
+            {
+                var rx = rect.X + i * colW;
+                if (i > 0)
+                    ctx.DrawLine(new Pen(pen.Brush, 1.1, DashStyle.Dash), new Point(rx, bodyTop), new Point(rx, rect.Bottom));
+
+                var pillRect = new Rect(rx + 6, bodyTop + 5, Math.Max(20, colW - 12), 16);
+                ctx.DrawRectangle(ParseBrush("#FFF3F6FC", "#FFF3F6FC"), new Pen(pen.Brush, 0.8), pillRect, 3, 3);
+                DrawSingleLine(ctx, regionNames[i], pillRect.X + 4, pillRect.Y + 2, pillRect.Width - 8, textBrush, 9.5, true, false, false, true);
+            }
         }
     }
+
+    private static bool DiagramHasSpace(Rect rect, double y) => y < rect.Bottom - 16;
 
     private static void DrawNote(DrawingContext ctx, Rect r, IBrush fill, IPen pen, IBrush textBrush, string text, double fontSize)
     {
@@ -1676,6 +1728,51 @@ public sealed class DiagramCanvas : Control
         return lifeline.Y + headerH + 6;
     }
 
+    private DiagramNode? FindEnclosingCompositeState(Point worldPos, DiagramNode? excludeNode = null)
+    {
+        if (Diagram is null || Project is null) return null;
+        foreach (var n in Diagram.Nodes
+            .Where(n => n != excludeNode && Project.FindElement(n.ElementId)?.ElementType == "uml:CompositeState")
+            .OrderByDescending(n => n.ZIndex))
+        {
+            if (new Rect(n.X, n.Y, n.Width, n.Height).Contains(worldPos))
+                return n;
+        }
+        return null;
+    }
+
+    private void AttachToCompositeIfInside(ModelElement childElem, DiagramNode childNode, Point worldPos)
+    {
+        if (Project is null || Diagram is null || CommandManager is null) return;
+        var targetComp = FindEnclosingCompositeState(worldPos, childNode);
+        var currentParentId = childElem.ParentId;
+
+        if (targetComp is not null)
+        {
+            var compElem = Project.FindElement(targetComp.ElementId);
+            if (compElem is not null && compElem.Id != childElem.Id && currentParentId != compElem.Id)
+            {
+                var oldParentElem = currentParentId is Guid pid ? Project.FindElement(pid) : Project.RootPackage;
+                CommandManager.Execute(new RelayCommand("Nest State Inside CompositeState",
+                    () =>
+                    {
+                        oldParentElem?.Children.Remove(childElem);
+                        childElem.ParentId = compElem.Id;
+                        if (!compElem.Children.Contains(childElem))
+                            compElem.Children.Add(childElem);
+                        childNode.ZIndex = Math.Max(childNode.ZIndex, targetComp.ZIndex + 1);
+                    },
+                    () =>
+                    {
+                        compElem.Children.Remove(childElem);
+                        childElem.ParentId = currentParentId;
+                        if (oldParentElem is not null && !oldParentElem.Children.Contains(childElem))
+                            oldParentElem.Children.Add(childElem);
+                    }));
+            }
+        }
+    }
+
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -1782,7 +1879,11 @@ public sealed class DiagramCanvas : Control
 
             if (canPlace)
             {
-                var ownerId = Diagram.OwnerElementId != Guid.Empty ? Diagram.OwnerElementId : Project.RootPackage.Id;
+                var parentCompElem = hitNode is not null && hitType == "uml:CompositeState"
+                    ? Project.FindElement(hitNode.ElementId)
+                    : null;
+                var ownerId = parentCompElem?.Id
+                    ?? (Diagram.OwnerElementId != Guid.Empty ? Diagram.OwnerElementId : Project.RootPackage.Id);
 
                 if (targetType is "uml:Partition" or "uml:HorizontalPartition")
                 {
@@ -1802,9 +1903,13 @@ public sealed class DiagramCanvas : Control
                 var newElem = new ModelElement
                 {
                     Name = defaultName,
-                    ElementType = targetType
+                    ElementType = targetType,
+                    ParentId = parentCompElem?.Id
                 };
                 var (w, h, z) = GetDefaultNodeLayout(targetType, Diagram.DiagramType);
+                if (parentCompElem is not null && hitNode is not null)
+                    z = Math.Max(z, hitNode.ZIndex + 1);
+
                 var x = Snap(worldPos.X);
                 var y = Snap(worldPos.Y);
 
@@ -1959,8 +2064,18 @@ public sealed class DiagramCanvas : Control
 
         foreach (var n in _selectedNodes.ToList())
         {
-            var t = Project.FindElement(n.ElementId)?.ElementType;
-            if (t is not ("uml:Lifeline" or "uml:Actor")) continue;
+            var elem = Project.FindElement(n.ElementId);
+            if (elem?.ElementType == "uml:CompositeState")
+            {
+                var childIds = elem.Children.Select(c => c.Id).ToHashSet();
+                foreach (var childNode in Diagram.Nodes)
+                {
+                    if (!_dragOrigPositions.ContainsKey(childNode) && childIds.Contains(childNode.ElementId))
+                        _dragOrigPositions[childNode] = new Point(childNode.X, childNode.Y);
+                }
+            }
+
+            if (elem?.ElementType is not ("uml:Lifeline" or "uml:Actor")) continue;
             var cx = GetCenter(n).X;
             foreach (var other in Diagram.Nodes)
             {
@@ -2380,7 +2495,7 @@ public sealed class DiagramCanvas : Control
             e.Pointer.Capture(null);
         }
 
-        if (_isDraggingSelection && CommandManager is not null)
+        if (_isDraggingSelection && CommandManager is not null && Project is not null)
         {
             _activeGuides.Clear();
             var moves = new List<IModelCommand>();
@@ -2394,6 +2509,10 @@ public sealed class DiagramCanvas : Control
                     node.Y = orig.Y;
                     moves.Add(new MoveNodeCommand(node, finalX, finalY));
                 }
+
+                var elem = Project.FindElement(node.ElementId);
+                if (elem is not null && elem.ElementType is "uml:State" or "uml:InitialState" or "uml:FinalState" or "uml:ShallowHistory" or "uml:DeepHistory")
+                    AttachToCompositeIfInside(elem, node, new Point(finalX + node.Width / 2, finalY + node.Height / 2));
             }
 
             if (moves.Count == 1)

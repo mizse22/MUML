@@ -414,7 +414,8 @@ public partial class MainWindow : Window
         if (elem is null) return;
 
         if (targetElement is null &&
-            elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType")
+            elem.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType"
+                or "uml:State" or "uml:CompositeState")
         {
             await OpenElementEditionAsync(elem, node);
             return;

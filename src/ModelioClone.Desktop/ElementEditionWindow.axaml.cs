@@ -14,6 +14,7 @@ public partial class ElementEditionWindow : Window
     private readonly DiagramNode? _node;
     private readonly CommandManager _commands;
     private readonly Action _onChanged;
+    private readonly List<string> _regions = [];
     private bool _committed;
 
     public ElementEditionWindow()
@@ -41,7 +42,37 @@ public partial class ElementEditionWindow : Window
         ElementNameBox.Text = element.Name;
         ElementStereoBox.Text = element.Stereotype;
         ElementAbstractCheck.IsChecked = element.IsAbstract;
-        ElementDocBox.Text = element.Documentation;
+
+        var isClassifier = element.ElementType is "uml:Class" or "uml:Interface" or "uml:Enum" or "uml:DataType";
+        var isState = element.ElementType is "uml:State" or "uml:CompositeState";
+
+        AttributesTab.IsVisible = isClassifier;
+        OperationsTab.IsVisible = isClassifier;
+        StateBehaviorTab.IsVisible = isState;
+        CompositeRegionPanel.IsVisible = element.ElementType == "uml:CompositeState";
+
+        var docLines = (element.Documentation ?? string.Empty).Split('\n').Select(l => l.Trim()).ToList();
+        StateEntryBox.Text = ExtractPrefixedLine(docLines, "entry /");
+        StateDoBox.Text = ExtractPrefixedLine(docLines, "do /");
+        StateExitBox.Text = ExtractPrefixedLine(docLines, "exit /");
+
+        var remainingDoc = new List<string>();
+        foreach (var line in docLines)
+        {
+            if (string.IsNullOrWhiteSpace(line)) continue;
+            if (line.StartsWith("---", StringComparison.Ordinal))
+            {
+                var rName = line.Trim('-').Trim();
+                _regions.Add(string.IsNullOrWhiteSpace(rName) ? $"Region {_regions.Count + 1}" : rName);
+            }
+            else
+            {
+                remainingDoc.Add(line);
+            }
+        }
+
+        ElementDocBox.Text = string.Join('\n', remainingDoc);
+        RefreshRegionsList();
 
         var visValues = Enum.GetValues<VisibilityKind>();
         AttrVisBox.ItemsSource = visValues;
@@ -62,6 +93,37 @@ public partial class ElementEditionWindow : Window
         ParamTypeBox.SelectedItem = attrTypes.FirstOrDefault() ?? "int";
 
         RefreshLists();
+    }
+
+    private static string ExtractPrefixedLine(List<string> lines, string prefix)
+    {
+        var match = lines.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        if (match is null) return string.Empty;
+        lines.Remove(match);
+        return match[prefix.Length..].Trim();
+    }
+
+    private void RefreshRegionsList()
+    {
+        RegionsList.ItemsSource = _regions.ToList();
+    }
+
+    private void OnAddRegionClick(object? sender, RoutedEventArgs e)
+    {
+        var regName = string.IsNullOrWhiteSpace(RegionNameBox.Text)
+            ? $"Region {_regions.Count + 1}"
+            : RegionNameBox.Text.Trim();
+        _regions.Add(regName);
+        RegionNameBox.Text = string.Empty;
+        RefreshRegionsList();
+    }
+
+    private void OnRemoveRegionClick(object? sender, RoutedEventArgs e)
+    {
+        var idx = RegionsList.SelectedIndex;
+        if (idx < 0 || idx >= _regions.Count) return;
+        _regions.RemoveAt(idx);
+        RefreshRegionsList();
     }
 
     private void RefreshLists()
@@ -187,7 +249,23 @@ public partial class ElementEditionWindow : Window
         var nextName = ElementNameBox.Text?.Trim();
         var nextStereo = ElementStereoBox.Text?.Trim() ?? string.Empty;
         var nextAbstract = ElementAbstractCheck.IsChecked == true;
-        var nextDoc = ElementDocBox.Text ?? string.Empty;
+
+        var lines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(StateEntryBox.Text))
+            lines.Add($"entry / {StateEntryBox.Text.Trim()}");
+        if (!string.IsNullOrWhiteSpace(StateDoBox.Text))
+            lines.Add($"do / {StateDoBox.Text.Trim()}");
+        if (!string.IsNullOrWhiteSpace(StateExitBox.Text))
+            lines.Add($"exit / {StateExitBox.Text.Trim()}");
+
+        var baseDoc = (ElementDocBox.Text ?? string.Empty).Trim();
+        if (!string.IsNullOrEmpty(baseDoc))
+            lines.Add(baseDoc);
+
+        foreach (var reg in _regions)
+            lines.Add($"--- {reg}");
+
+        var nextDoc = string.Join('\n', lines);
 
         var cmds = new List<IModelCommand>();
         if (!string.IsNullOrWhiteSpace(nextName) && nextName != _element.Name)
@@ -235,15 +313,15 @@ public partial class ElementEditionWindow : Window
         public void Undo() => undoAction();
     }
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e)
+    private void OnSaveClick(object? sender, RoutedEventArgs e)
     {
         CommitGeneralChanges();
         Close();
     }
 
-    protected override void OnClosing(WindowClosingEventArgs e)
+    private void OnCancelClick(object? sender, RoutedEventArgs e)
     {
-        CommitGeneralChanges();
-        base.OnClosing(e);
+        _committed = true;
+        Close();
     }
 }

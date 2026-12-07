@@ -2,13 +2,14 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ModelioClone.Desktop.ElementEditionWindow"
         Title="Element Properties"
-        Width="580" Height="460"
+        Width="580" Height="480"
         WindowStartupLocation="CenterOwner"
         Background="#F4F5F7">
 
 	<DockPanel Margin="12">
 		<StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">
-			<Button Content="Close" Width="88" Padding="10,5" Click="OnCloseClick" />
+			<Button Content="Save" Width="88" Padding="10,5" Click="OnSaveClick" />
+			<Button Content="Cancel" Width="88" Padding="10,5" Click="OnCancelClick" />
 		</StackPanel>
 
 		<TabControl>
@@ -27,7 +28,7 @@
 				</StackPanel>
 			</TabItem>
 
-			<TabItem Header="Attributes">
+			<TabItem x:Name="AttributesTab" Header="Attributes">
 				<DockPanel Margin="10">
 					<StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="6" Margin="0,0,0,8">
 						<TextBox x:Name="AttrNameBox" Width="130" PlaceholderText="Name" />
@@ -44,7 +45,7 @@
 				</DockPanel>
 			</TabItem>
 
-			<TabItem Header="Operations">
+			<TabItem x:Name="OperationsTab" Header="Operations">
 				<DockPanel Margin="10">
 					<StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
 						<StackPanel Orientation="Horizontal" Spacing="6">
@@ -67,6 +68,29 @@
 
 					<ListBox x:Name="OperationsList" />
 				</DockPanel>
+			</TabItem>
+
+			<TabItem x:Name="StateBehaviorTab" Header="State Behavior">
+				<StackPanel Spacing="10" Margin="10">
+					<TextBlock Text="Entry Event / Action" FontWeight="SemiBold" />
+					<TextBox x:Name="StateEntryBox" PlaceholderText="pl. init()" />
+
+					<TextBlock Text="Do Activity" FontWeight="SemiBold" />
+					<TextBox x:Name="StateDoBox" PlaceholderText="pl. process()" />
+
+					<TextBlock Text="Exit Event / Action" FontWeight="SemiBold" />
+					<TextBox x:Name="StateExitBox" PlaceholderText="pl. cleanup()" />
+
+					<StackPanel x:Name="CompositeRegionPanel" Spacing="6" Margin="0,6,0,0">
+						<TextBlock Text="Composite Regions" FontWeight="SemiBold" />
+						<StackPanel Orientation="Horizontal" Spacing="8">
+							<TextBox x:Name="RegionNameBox" Width="220" PlaceholderText="Region name (pl. Active)" />
+							<Button Content="Add Region" Click="OnAddRegionClick" />
+							<Button Content="Remove Region" Click="OnRemoveRegionClick" />
+						</StackPanel>
+						<ListBox x:Name="RegionsList" Height="76" />
+					</StackPanel>
+				</StackPanel>
 			</TabItem>
 		</TabControl>
 	</DockPanel>
