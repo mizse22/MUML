@@ -169,12 +169,6 @@ public partial class MainWindow : Window
         }
     }
 
-    private string ResolveLifelineDefaultName(string fallbackName)
-    {
-        var firstClass = _project.GetAllElements().FirstOrDefault(e => e.ElementType == "uml:Class");
-        return firstClass is not null ? firstClass.Name : fallbackName;
-    }
-
     private void MarkDirty(bool dirty)
     {
         if (_isDirty == dirty && _hasActiveProject)
@@ -428,55 +422,6 @@ public partial class MainWindow : Window
         if (await ConfirmSaveIfDirtyAsync("closing the project"))
             CloseActiveProject();
     }
-    private async void OnEdgeDoubleClicked(DiagramEdge edge)
-    {
-        var rel = _project.FindRelation(edge.RelationId);
-        if (rel is null) return;
-        var dialog = new RelationEditionWindow(_project, rel, edge, _commands, RefreshAllViews);
-        await dialog.ShowDialog(this);
-        RefreshAllViews();
-    }
-
-    private async void OnInvalidRelationAttempted(string reason)
-    {
-        var dialog = new Window
-        {
-            Title = "Invalid Relation",
-            Width = 420,
-            Height = 165,
-            CanResize = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Brushes.White,
-            Content = new DockPanel
-            {
-                Margin = new Thickness(18),
-                Children =
-                {
-                    new Button
-                    {
-                        [DockPanel.DockProperty] = Dock.Bottom,
-                        Content = "OK",
-                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                        Width = 84,
-                        Padding = new Thickness(10, 5)
-                    },
-                    new TextBlock
-                    {
-                        Text = reason,
-                        TextWrapping = TextWrapping.Wrap,
-                        FontSize = 13,
-                        Foreground = SolidColorBrush.Parse("#FF1E293B"),
-                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
-                    }
-                }
-            }
-        };
-
-        if (dialog.Content is DockPanel dp && dp.Children[0] is Button okBtn)
-            okBtn.Click += (_, _) => dialog.Close();
-
-        await dialog.ShowDialog(this);
-    }
 
     private async void OnNodeDoubleClicked(DiagramNode node, ModelElement? targetElement, Rect? targetScreenRect)
     {
@@ -513,12 +458,113 @@ public partial class MainWindow : Window
 
         if (targetElement is null && elem.ElementType == "uml:CombinedFragment")
         {
-            var normalized = DiagramCanvas.NormalizeFragmentOperator(elem.Name);
-            if (elem.Name != normalized)
-                _commands.Execute(new RenameElementCommand(elem, normalized));
+            await EditCombinedFragmentAsync(elem);
+            return;
         }
 
         BeginInlineRename(node, targetElement, targetScreenRect);
+    }
+
+    private async Task EditCombinedFragmentAsync(ModelElement fragElem)
+    {
+        var currentOp = DiagramCanvas.NormalizeFragmentOperator(fragElem.Name);
+        var currentGuard = string.Empty;
+        var operands = new List<string>();
+
+        foreach (var rawLine in (fragElem.Documentation ?? string.Empty).Split('\n'))
+        {
+            var trimmed = rawLine.Trim();
+            if (string.IsNullOrEmpty(trimmed)) continue;
+            if (trimmed.StartsWith("---", StringComparison.Ordinal))
+                operands.Add(trimmed);
+            else if (string.IsNullOrEmpty(currentGuard))
+                currentGuard = trimmed.Trim('[', ']');
+        }
+
+        var opCombo = new ComboBox
+        {
+            ItemsSource = DiagramCanvas.ValidFragmentOperators,
+            SelectedItem = currentOp,
+            Width = 140
+        };
+        var guardBox = new TextBox
+        {
+            Text = currentGuard,
+            Watermark = "pl. x > 0",
+            Width = 220
+        };
+
+        bool saved = false;
+        var saveBtn = new Button { Content = "Save", Width = 84, Padding = new Thickness(10, 5) };
+        var cancelBtn = new Button { Content = "Cancel", Width = 84, Padding = new Thickness(10, 5) };
+
+        var dialog = new Window
+        {
+            Title = "Fragment Operator & Guard",
+            Width = 340,
+            Height = 200,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White
+        };
+
+        saveBtn.Click += (_, _) => { saved = true; dialog.Close(); };
+        cancelBtn.Click += (_, _) => dialog.Close();
+
+        var form = new StackPanel
+        {
+            Spacing = 8,
+            Margin = new Thickness(14),
+            Children =
+            {
+                new TextBlock { Text = "Operator", FontWeight = FontWeight.SemiBold },
+                opCombo,
+                new TextBlock { Text = "Guard condition", FontWeight = FontWeight.SemiBold },
+                guardBox,
+                new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Margin = new Thickness(0, 8, 0, 0),
+                    Children = { saveBtn, cancelBtn }
+                }
+            }
+        };
+
+        dialog.Content = form;
+        await dialog.ShowDialog(this);
+
+        if (!saved) return;
+
+        var nextOp = DiagramCanvas.NormalizeFragmentOperator(opCombo.SelectedItem as string);
+        var nextGuard = (guardBox.Text ?? string.Empty).Trim().Trim('[', ']');
+
+        var docLines = new List<string>();
+        if (!string.IsNullOrWhiteSpace(nextGuard))
+            docLines.Add(nextGuard);
+        docLines.AddRange(operands);
+        var nextDoc = string.Join('\n', docLines);
+
+        if (nextOp != fragElem.Name || nextDoc != fragElem.Documentation)
+        {
+            var prevName = fragElem.Name;
+            var prevDoc = fragElem.Documentation;
+            _commands.Execute(new RelayCommand("Update Fragment",
+                () =>
+                {
+                    fragElem.Name = nextOp;
+                    fragElem.Documentation = nextDoc;
+                },
+                () =>
+                {
+                    fragElem.Name = prevName;
+                    fragElem.Documentation = prevDoc;
+                }));
+            StatusText.Text = string.IsNullOrWhiteSpace(nextGuard)
+                ? $"Fragment set to '{nextOp}'"
+                : $"Fragment set to '{nextOp} [{nextGuard}]'";
+        }
     }
 
     private async Task<string?> ShowClassPickerDialogAsync(List<string> classNames, string currentName)
@@ -592,6 +638,141 @@ public partial class MainWindow : Window
 
         await dialog.ShowDialog(this);
         return result;
+    }
+
+    private async void OnEdgeDoubleClicked(DiagramEdge edge)
+    {
+        var rel = _project.FindRelation(edge.RelationId);
+        if (rel is null) return;
+
+        if (rel.RelationType is "uml:Message" or "uml:AsyncMessage" or "uml:CreateMessage" or "uml:SelfMessage")
+        {
+            var methods = GetDefinedClassesAndMethods()
+                .Where(m => !string.IsNullOrWhiteSpace(m.MethodSignature))
+                .Select(m => $"{m.ClassName}.{m.MethodSignature}")
+                .Distinct()
+                .ToList();
+
+            if (methods.Count > 0)
+            {
+                var chosenMethod = await ShowMethodPickerDialogAsync(methods, rel.Name);
+                if (!string.IsNullOrWhiteSpace(chosenMethod) && chosenMethod != rel.Name)
+                {
+                    var oldName = rel.Name;
+                    _commands.Execute(new RelayCommand("Bind Method to Message",
+                        () => rel.Name = chosenMethod,
+                        () => rel.Name = oldName));
+                    StatusText.Text = $"Message bound to '{chosenMethod}'";
+                    return;
+                }
+            }
+        }
+
+        await OpenRelationEditionAsync(edge);
+    }
+
+    private async Task<string?> ShowMethodPickerDialogAsync(List<string> methodSignatures, string currentName)
+    {
+        string? result = null;
+        var listBox = new ListBox
+        {
+            ItemsSource = methodSignatures,
+            SelectedItem = methodSignatures.Contains(currentName) ? currentName : methodSignatures.FirstOrDefault(),
+            MinHeight = 120
+        };
+
+        var selectBtn = new Button { Content = "Use Method", Width = 96, Padding = new Thickness(10, 5) };
+        var editBtn = new Button { Content = "Custom...", Width = 84, Padding = new Thickness(10, 5) };
+
+        var dialog = new Window
+        {
+            Title = "Select Class Method",
+            Width = 340,
+            Height = 230,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White
+        };
+
+        selectBtn.Click += (_, _) => { result = listBox.SelectedItem as string; dialog.Close(); };
+        editBtn.Click += (_, _) => { result = null; dialog.Close(); };
+        listBox.DoubleTapped += (_, _) => { result = listBox.SelectedItem as string; dialog.Close(); };
+
+        dialog.Content = new DockPanel
+        {
+            Margin = new Thickness(14),
+            Children =
+            {
+                new StackPanel
+                {
+                    [DockPanel.DockProperty] = Dock.Bottom,
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Margin = new Thickness(0, 10, 0, 0),
+                    Children = { selectBtn, editBtn }
+                },
+                new TextBlock
+                {
+                    [DockPanel.DockProperty] = Dock.Top,
+                    Text = "Methods defined on classes:",
+                    FontWeight = FontWeight.SemiBold,
+                    Margin = new Thickness(0, 0, 0, 6)
+                },
+                listBox
+            }
+        };
+
+        await dialog.ShowDialog(this);
+        return result;
+    }
+
+    private sealed class RelayCommand(string description, Action executeAction, Action undoAction) : IModelCommand
+    {
+        public string Description => description;
+        public void Execute() => executeAction();
+        public void Undo() => undoAction();
+    }
+
+    private async void OnInvalidRelationAttempted(string reason)
+    {
+        var dialog = new Window
+        {
+            Title = "Invalid Relation",
+            Width = 420,
+            Height = 165,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = Brushes.White,
+            Content = new DockPanel
+            {
+                Margin = new Thickness(18),
+                Children =
+                {
+                    new Button
+                    {
+                        [DockPanel.DockProperty] = Dock.Bottom,
+                        Content = "OK",
+                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                        Width = 84,
+                        Padding = new Thickness(10, 5)
+                    },
+                    new TextBlock
+                    {
+                        Text = reason,
+                        TextWrapping = TextWrapping.Wrap,
+                        FontSize = 13,
+                        Foreground = SolidColorBrush.Parse("#FF1E293B"),
+                        VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                    }
+                }
+            }
+        };
+
+        if (dialog.Content is DockPanel dp && dp.Children[0] is Button okBtn)
+            okBtn.Click += (_, _) => dialog.Close();
+
+        await dialog.ShowDialog(this);
     }
 
     private async Task OpenElementEditionAsync(ModelElement element, DiagramNode? node)

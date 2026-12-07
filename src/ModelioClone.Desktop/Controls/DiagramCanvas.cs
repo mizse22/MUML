@@ -622,9 +622,11 @@ public sealed class DiagramCanvas : Control
 
         if (relType == "uml:SelfMessage")
         {
-            if (Diagram?.DiagramType != "uml:SequenceDiagram" || srcType is not ("uml:Lifeline" or "uml:Actor") || !sameElement)
+            if (Diagram?.DiagramType != "uml:SequenceDiagram"
+                || srcType is not ("uml:Lifeline" or "uml:Actor" or "uml:ExecutionSpec")
+                || !sameElement)
             {
-                reason = "Self Message must connect a Lifeline or Actor to itself in a Sequence diagram.";
+                reason = "Self Message must connect a Lifeline, Execution Specification, or Actor to itself in a Sequence diagram.";
                 return false;
             }
             return true;
@@ -637,9 +639,10 @@ public sealed class DiagramCanvas : Control
                 reason = "Messages can only be used in a Sequence diagram.";
                 return false;
             }
-            if (srcType is not ("uml:Lifeline" or "uml:Actor") || dstType is not ("uml:Lifeline" or "uml:Actor"))
+            if (srcType is not ("uml:Lifeline" or "uml:Actor" or "uml:ExecutionSpec")
+                || dstType is not ("uml:Lifeline" or "uml:Actor" or "uml:ExecutionSpec"))
             {
-                reason = "Messages can only connect Lifelines and Actors.";
+                reason = "Messages can only connect Lifelines, Execution Specifications, and Actors.";
                 return false;
             }
             if (sameElement)
@@ -948,6 +951,28 @@ public sealed class DiagramCanvas : Control
             context.DrawLine(pen, new Point(0, y), new Point(Bounds.Width, y));
     }
 
+    private double? GetLifelineDestroyY(DiagramNode lifeline)
+    {
+        if (Diagram is null || Project is null) return null;
+
+        double? minDestroyY = null;
+        foreach (var edge in Diagram.Edges)
+        {
+            if (edge.TargetNodeId != lifeline.Id) continue;
+            var rel = Project.FindRelation(edge.RelationId);
+            if (rel?.RelationType != "uml:DestroyMessage") continue;
+
+            var y = edge.Waypoints.Count > 0
+                ? edge.Waypoints[0].Y
+                : GetCenter(lifeline).Y;
+
+            if (minDestroyY is null || y < minDestroyY.Value)
+                minDestroyY = y;
+        }
+
+        return minDestroyY;
+    }
+
     private void DrawNode(DrawingContext context, DiagramNode node, bool isExport)
     {
         var elem = Project!.FindElement(node.ElementId);
@@ -965,7 +990,11 @@ public sealed class DiagramCanvas : Control
                 {
                     var headRect = new Rect(rect.X, rect.Y, rect.Width, Math.Min(82, rect.Height * 0.4));
                     DrawActor(context, headRect, pen, textBrush, elem?.Name ?? "Actor", node.Style.FontSize);
-                    context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headRect.Bottom + 4), new Point(rect.Center.X, rect.Bottom));
+                    var lineBottom = GetLifelineDestroyY(node) is double dy
+                        ? Math.Clamp(dy, headRect.Bottom + 4, rect.Bottom)
+                        : rect.Bottom;
+                    if (lineBottom > headRect.Bottom + 4)
+                        context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headRect.Bottom + 4), new Point(rect.Center.X, lineBottom));
                 }
                 else
                 {
@@ -996,7 +1025,11 @@ public sealed class DiagramCanvas : Control
                 var headerRect = new Rect(rect.X, rect.Y, rect.Width, headerH);
                 context.DrawRectangle(fill, pen, headerRect, 2, 2);
                 DrawCenteredText(context, elem?.Name ?? "Lifeline", headerRect, textBrush, node.Style.FontSize, true);
-                context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headerRect.Bottom), new Point(rect.Center.X, rect.Bottom));
+                var lifeBottom = GetLifelineDestroyY(node) is double ldy
+                    ? Math.Clamp(ldy, headerRect.Bottom, rect.Bottom)
+                    : rect.Bottom;
+                if (lifeBottom > headerRect.Bottom)
+                    context.DrawLine(new Pen(stroke, 1.4, DashStyle.Dash), new Point(rect.Center.X, headerRect.Bottom), new Point(rect.Center.X, lifeBottom));
                 break;
 
             case "uml:ExecutionSpec":
@@ -1672,6 +1705,16 @@ public sealed class DiagramCanvas : Control
 
         if (IsSequenceMessage(relType))
         {
+            var dstElemType = Project?.FindElement(dst.ElementId)?.ElementType;
+            if (relType == "uml:CreateMessage" && dstElemType == "uml:Lifeline")
+            {
+                var dstHeaderH = Math.Min(36, dst.Height * 0.3);
+                var dstBoxCenterY = dst.Y + dstHeaderH / 2.0;
+                var startX = GetCenter(src).X;
+                var endX = startX <= dst.X + dst.Width / 2.0 ? dst.X : dst.X + dst.Width;
+                return [new Point(startX, dstBoxCenterY), new Point(endX, dstBoxCenterY)];
+            }
+
             var minY = Math.Max(src.Y, dst.Y) + 46;
             var maxY = Math.Min(src.Y + src.Height, dst.Y + dst.Height) - 10;
             var y = edge.Waypoints.Count > 0
@@ -1908,6 +1951,18 @@ public sealed class DiagramCanvas : Control
         }
 
         return best;
+    }
+
+    private DiagramNode ResolveMessageEndpointNode(DiagramNode node)
+    {
+        var elem = Project?.FindElement(node.ElementId);
+        if (elem?.ElementType == "uml:ExecutionSpec")
+        {
+            var host = FindNearestLifeline(GetCenter(node).X, 40);
+            if (host is not null)
+                return host;
+        }
+        return node;
     }
 
     private double GetLifelineMinExecY(DiagramNode lifeline)
@@ -2399,6 +2454,12 @@ public sealed class DiagramCanvas : Control
     private void CreateLink(DiagramNode src, DiagramNode dst, PaletteItem tool, Point worldPos)
     {
         var relType = NormalizeRelationType(tool.TargetType);
+        if (IsSequenceMessage(relType))
+        {
+            src = ResolveMessageEndpointNode(src);
+            dst = ResolveMessageEndpointNode(dst);
+        }
+
         var nav = tool.TargetType == "uml:Association" ? NavigabilityKind.None : NavigabilityKind.SourceToTarget;
         var rel = new ModelRelation
         {
@@ -2659,6 +2720,12 @@ public sealed class DiagramCanvas : Control
             else if (_activeResizeHandle is ResizeHandle.Bottom or ResizeHandle.BottomLeft or ResizeHandle.BottomRight)
             {
                 h = Math.Max(minH, Snap(_origNodeRect.Height + dy));
+            }
+
+            if (elemType is "uml:Lifeline" or "uml:Actor" && GetLifelineDestroyY(_resizingNode) is double lockY)
+            {
+                var minAllowedH = Math.Max(minH, lockY - y);
+                h = Math.Max(minH, Math.Min(h, minAllowedH));
             }
 
             _resizingNode.X = x;
