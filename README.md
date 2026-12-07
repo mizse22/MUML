@@ -1,42 +1,75 @@
 # MUML
 
-A **MUML** egy C# / .NET és Avalonia UI alapú asztali UML modellező alkalmazás (a Modelio mintájára), amely több UML-diagramtípust, interaktív vászonkezelést, teljes parancsalapú visszavonás/újraismétlés (Undo/Redo) támogatást, modell-validációt és szkriptelhető elemzőeszközöket kínál. Natív `.NET` és Avalonia felépítésének köszönhetően **Windows és Linux rendszeren is fut**.
+A **MUML** egy C# / .NET 10 és Avalonia UI alapú asztali UML modellező alkalmazás (a Modelio mintájára), amely öt teljes körű UML-diagramtípust, interaktív vászonkezelést, parancsalapú visszavonás/újraismétlés (Undo/Redo) rendszert, modell-ellenőrzést és szkriptelhető elemzőeszközöket kínál. Natív `.NET` és Avalonia felépítésének köszönhetően **Windows és Linux rendszeren is fut**.
 
 ---
 
 ## Támogatott UML diagramok és funkciók
 
-### Class Diagram (Osztálydiagram)
-* Osztályok (`Class`), interfészek (`Interface`), enumerációk (`Enum`) és adattípusok (`DataType`) létrehozása és szerkesztése.
-* Típusbiztos attribútumok és metódusok (paraméterekkel és visszatérési típusokkal), láthatóság (`+`, `-`, `#`, `~`) és `static` / `abstract` beállítások.
-* Kapcsolatok (asszociáció, aggregáció, kompozíció, általánosítás, megvalósítás, dependencia) kezelése, beleértve az irányítottságot (`Navigability` / vissza-irány), szerepköröket és multiplicitást.
+### 1. Use Case Diagram (Használatieset-diagram)
+* **Elemek és rendszerszintű keretek:** Aktorok (`Actor`), használati esetek (`UseCase`) sztereotípia és absztrakt jelölés támogatásával, valamint rendszerhatár (`SystemBoundary`) konténer a rendszeren belüli funkciók elkülönítéséhez.
+* **Használatieset-kapcsolatok:**
+  * Asszociáció (`Association`) aktorok és használati esetek között, egyenes vonalvezetéssel.
+  * «include» (`Include`) és «extend» (`Extend`) kapcsolatok használati esetek között automatikus sztereotípia-felirattal és szaggatott nyíllal.
+  * Általánosítás (`Generalization`) aktorok között (pl. szerepkör-öröklődés) és használati esetek között.
+* **Modell-validáció:** A vászon ellenőrzi a kapcsolatvégeket (pl. `Include`/`Extend` csak `UseCase` elemek között engedélyezett, `Aggregation`/`Composition` tiltott Use Case diagramban).
 
-### Activity Diagram (Aktivitásdiagram)
-* Akciók (`Action`), döntési pontok (`Decision`), események és **Fork/Join** sávok (`R` billentyűvel 90°-onként forgatható) elhelyezése.
-* **Action Pins** (bemeneti és kimeneti pinek) kezelése az elem szerkesztőablakában.
-* Partíciók (`Partition` / `HorizontalPartition`) sávkezeléssel: a sávokba helyezett csomópontok együtt mozognak a konténerrel, a partíción belüli nyilak és töréspontok pedig közvetlenül kijelölhetők és szerkeszthetők.
+### 2. Class Diagram (Osztálydiagram)
+* **Osztályozók és struktúrák:** Osztályok (`Class`), interfészek (`Interface`), enumerációk (`Enum`), adattípusok (`DataType`) és csomagok (`Package`) létrehozása, átméretezése és szerkesztése.
+* **Típusbiztos attribútumok és metódusok:**
+  * Attribútumok típusbiztos típusválasztással, láthatósági jelölésekkel (`+` public, `-` private, `#` protected, `~` package), alapértelmezett értékkel és `static` beállítással (aláhúzott megjelenítéssel).
+  * Metódusok típusbiztos paraméterlistával, visszatérési típussal, láthatósággal, valamint `static` és `abstract` (dőlt betűs) beállításokkal.
+  * Automatikus dobozmagasság-számítás a tagok száma alapján, és külön kapcsolható attribútum/operáció rekeszek.
+* **Kapcsolatok, irányítottság és multiplicitás:**
+  * Asszociáció (`Association`), irányított asszociáció, aggregáció (`Aggregation` — üres rombusz), kompozíció (`Composition` — teli rombusz), általánosítás (`Generalization`), megvalósítás (`Realization`) és dependencia (`Dependency`).
+  * Az asszociációk navigálhatósága (`None`, `SourceToTarget`, `TargetToSource` — „vissza” irány, `Bidirectional`) külön állítható, mindkét végponton külön szerepkörrel (`Role`), láthatósággal és multiplicitással (`Multiplicity`, pl. `1`, `0..*`, `1..*`).
+  * Párhuzamos kapcsolatok automatikus sávos eltolása két azonos elem között.
 
-### Sequence Diagram (Szekvenciadiagram)
-* Életvonalak (`Lifeline`), aktorok (`Actor`), végrehajtási sávok (`Execution Specification`) és üzenetek (`Message`, `AsyncMessage`, `ReturnMessage`, `CreateMessage`, `DestroyMessage`, `SelfMessage`).
-* Osztálydiagramban definiált osztályok kiválasztása a `Lifeline`-okhoz, valamint osztálymetódusok kötése az üzenetekhez; az `ExecutionSpec` sávokra is közvetlenül húzhatók üzenetek.
-* Kombinált fragmentek (`CombinedFragment`) érvényes UML operátor-ellenőrzéssel (`alt`, `opt`, `loop`, `par`, `break`, `strict`, `seq`, `neg`, `critical`, `ignore`, `consider`, `assert`), `par` esetén alapértelmezett két szekcióval és szaggatott elválasztókkal, valamint dupla kattintással szerkeszthető `guard` feltétellel.
-* `CreateMessage` nyíl célzása közvetlenül a cél-lifeline fejléc-dobozára, valamint `DestroyMessage` (`X`) után az életvonal megállítása és átméretezési korlátozása.
+### 3. Activity Diagram (Aktivitásdiagram)
+* **Vezérlési és eseménycsomópontok:** Kezdőpont (`ActivityInitial`), aktivitásvég (`ActivityFinal`), folyamvég (`FlowFinal`), akciók (`Action`), döntési/összefésülő csomópontok (`Decision`), jelküldés (`SendSignal`), eseményfogadás (`AcceptEvent`), időzítő esemény (`TimeEvent`) és adattároló (`DataStore`).
+* **Forgatható Fork/Join:** Párhuzamos elágazás/szinkronizáció (`ForkJoin`), amely a kijelölés után az `R` billentyűvel 90°-onként forgatható vízszintes és függőleges elrendezés között.
+* **Action Pins:** Az `Action` elemek szerkesztőablakában külön **Action Pins** fülön vehetők fel és törölhetők bemeneti (`inPin`) és kimeneti (`outPin`) adatpinek, amelyek az akció bal és jobb szélén kis négyzetekként és címkékkel jelennek meg.
+* **Partíciók (Swimlanes):** Függőleges (`Partition`) és vízszintes (`HorizontalPartition`) sávok kezelése; a sávokba húzott csomópontok bekerülnek a partíció hierarchiájába, együtt mozognak a konténerrel, a partíción belüli `ControlFlow` és `ObjectFlow` nyilak (guard feltételekkel) és töréspontok pedig akadálymentesen kijelölhetők és szerkeszthetők.
 
-### State Machine Diagram (Állapotgép-diagram)
-* Állapotok (`State`), összetett állapotok (`CompositeState`), kezdeti/végállapotok és pszeudoállapotok kezelése.
-* Beágyazott állapotok és összetett állapotokon belüli átmenetek (`Transition`) kijelölése és szerkeszthetése.
-* `entry /`, `do /` és `exit /` események és akciók támogatása.
+### 4. Sequence Diagram (Szekvenciadiagram)
+* **Életvonalak, aktorok és végrehajtási sávok:** `Lifeline`, `Actor` (szaggatott életvonallal) és `Execution Specification` (`ExecutionSpec`) elhelyezése, amely automatikusan az életvonal középvonalára igazodik és együtt mozog vele.
+* **Üzenetek:** Szinkron üzenet (`Message`), aszinkron üzenet (`AsyncMessage`), válaszüzenet (`ReturnMessage`), példányosító üzenet (`CreateMessage`), megsemmisítő üzenet (`DestroyMessage`) és önmagára mutató üzenet (`SelfMessage`).
+* **Osztálydiagram-integráció és ExecutionSpec kötés:**
+  * A `Lifeline` elemre dupla kattintva kiválasztható a modell osztálydiagramjában definiált osztályok egyike.
+  * Az üzenetekre dupla kattintva a definiált osztályok metódusai közül választható ki a meghívott művelet.
+  * A szekvencia-üzenetek közvetlenül a keskeny `ExecutionSpec` sávokra kattintva is behúzhatók, és automatikusan a mögöttes életvonalhoz kapcsolódnak.
+* **Kombinált fragmentek (`CombinedFragment`) és InteractionUse (`ref`):**
+  * Érvényes UML operátorokra korlátozott/normalizált típuskezelés (`alt`, `opt`, `loop`, `par`, `break`, `strict`, `seq`, `neg`, `critical`, `ignore`, `consider`, `assert`).
+  * A `par` fragment alapból két operandus-szekcióval (`[operand1]`, `[operand2]`) és szaggatott elválasztóvonallal jön létre.
+  * Dupla kattintással megnyíló **Fragment Operator & Guard** ablakban állítható az operátor és a `guard` feltétel (`[feltétel]`).
+* **`CreateMessage` és `DestroyMessage` (`X`) szabályok:**
+  * A `CreateMessage` nyíl közvetlenül a cél-lifeline felső fejléc-dobozának oldalára mutat (nem a szaggatott életvonalra).
+  * A `DestroyMessage` (`X`) pontjánál a szaggatott életvonal véget ér, és a `Lifeline` / `Actor` alsó széle nem méretezhető át az `X` alá.
+
+### 5. State Machine Diagram (Állapotgép-diagram)
+* **Állapotok és pszeudoállapotok:** Egyszerű állapotok (`State`), összetett állapotok (`CompositeState`), kezdeti állapot (`InitialState`), végállapot (`FinalState`), termináló (`Terminate`), sekély és mély előzmény (`ShallowHistory` — `H`, `DeepHistory` — `H*`), belépési és kilépési pontok (`EntryPoint`, `ExitPoint`), valamint döntési és `Fork/Join` csomópontok.
+* **Beágyazott állapotok és átmenetek:** A `CompositeState` belsejébe húzott állapotok és pszeudoállapotok megmaradnak a konténerben és együtt mozognak vele; az összetett állapoton belüli átmenetek (`Transition`) is kijelölhetők és szerkeszthetők.
+* **Állapot-viselkedések és átmenet-címkék:**
+  * Állapotokon belül támogatott az `entry /`, `do /` és `exit /` események és műveletek megadása.
+  * Átmeneteken (`Transition`) megadható kiváltó esemény (`ReceivedEvent`), őrfeltétel (`[Guard]`) és végrehajtott akció / küldött szignál (`/ action` vagy `/ ^signal`).
 
 ---
 
-## Szerkesztés, nézetek és elemzőeszközök
+## Közös szerkesztési, nézet- és elemzőfunkciók
 
-* **Interaktív vászon:** Nagyítás és kicsinyítés (`Ctrl + egérgörgő`), rácsra illesztés (`Snap`), okos igazítóvonalak, kézi töréspontok (`Ctrl + dupla kattintás` a nyílon) és **PNG export**.
-* **Undo / Redo és projektkezelés:** Teljes parancsalapú előzmény (`Ctrl + Z` / `Ctrl + Y`), workspace-alapú projektlista, mentés (`Ctrl + S`) és nem mentett módosítások figyelmeztetése.
-* **Modell-ellenőrzés és lekérdezés:**
-  * **Consistency Audit:** A modell konzisztenciájának ellenőrzése és az érintett elemekre való ugrás.
-  * **Visual Query:** Elem- és kapcsolatszűrés típus, név (akár regex) vagy kapcsolat alapján.
-  * **Python Console:** Beépített szkriptfelület a modell bejárásához és automatizált műveletekhez.
+* **Interaktív vászon és útvonaltervezés:**
+  * Nagyítás/kicsinyítés (`Ctrl + egérgörgő`), mozgatás (jobb/középső egérgomb vagy `Alt + bal gomb`), téglalapos kijelölés (marquee), rácsra illesztés (`Snap`) és okos igazítóvonalak (Smart Guides).
+  * Kapcsolatok végpontjainak áthúzása másik elemre vagy az elem szélén való eltolása, alakító fogantyúk és kézi töréspontok (`Ctrl + dupla kattintás` a nyílon).
+  * **PNG export** nagy felbontásban (`2x` skálázással).
+* **Modellfa, diagramfülek és projektkezelés:**
+  * Hierarchikus modellböngésző (Model Tree) diagramonkénti és elemhierarchia szerinti bontással, klónozással, testvérelem-létrehozással és maszkolással/unmaszkolással.
+  * Több nyitott diagram fülönkénti váltása, átnevezése és törlése, valamint élő **Minimap / Outline** nézet.
+  * Teljes parancsalapú **Undo / Redo** előzmény (`Ctrl + Z` / `Ctrl + Y`), workspace-alapú projektkezelés és nem mentett változásokra figyelmeztető mentési dialógus.
+  * Jegyzetek (`Note`) és megkötések (`Constraint`) elhelyezése bármely diagramon.
+* **Modell-ellenőrzés és szkriptelés:**
+  * **Consistency Audit:** A modell konzisztenciájának ellenőrzése és az érintett elemre való azonnali ugrás.
+  * **Visual Query:** Elem- és kapcsolatszűrés típus, név (akár reguláris kifejezéssel) vagy kapcsolattípus alapján.
+  * **Python Console:** Beépített szkriptfelület a modell programozott bejárásához és módosításához.
 
 ---
 
