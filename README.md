@@ -114,8 +114,25 @@ A **MUML** egy C# / .NET 10 és Avalonia UI alapú asztali UML modellező alkalm
 2. Állítsd be a `ModelioClone.Desktop` projektet indítandó projektként.
 3. Fordítsd le (`Ctrl + Shift + B`) és indítsd el (`F5`).
 
-### Parancssorból (.NET SDK)
+### Linuxon (parancssorból)
+
+Telepítsd a Gitet és a [.NET 10 SDK-t](https://learn.microsoft.com/dotnet/core/install/linux), majd nyiss egy terminált.
+
+**1. A projekt letöltése**
+```bash
+git clone https://github.com/mizse22/MUML.git
+cd MUML
+```
+
+**2. Az alkalmazás indítása**
+```bash
+dotnet run --project src/ModelioClone.Desktop/ModelioClone.Desktop.csproj
+```
+
+Az első indítás tovább tarthat, mert a program ekkor tölti le a függőségeket és fordul le. Később elég a `MUML` mappában a 2. lépés parancsát futtatni.
+
+**Fejlesztőknek: fordítás és tesztek**
 ```bash
 dotnet build ModelioClone.slnx
 dotnet test ModelioClone.slnx
-dotnet run --project src/ModelioClone.Desktop/ModelioClone.Desktop.csproj
+```
